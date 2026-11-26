@@ -11,15 +11,15 @@ secure emergency communication.
 | Item | Role | Notes |
 |---|---|---|
 | Edge host: laptop, Raspberry Pi 5, or Jetson Orin Nano | ECU (`run_realtime.py`) | Cycle compute is ~3 ms on a laptop core; measure on the target |
-| USB camera, 30 fps, with IR-cut removed + 850 nm LED ring | Eyes, head pitch, rPPG | Mount on the steering column facing the driver |
+| USB camera, 30 fps, with automatic IR-cut switching and 850 nm LEDs | Eyes, head pitch, rPPG | Mount on the steering column facing the driver. The pulse (POS rPPG) needs colour: it works in the daytime RGB mode, while the infrared night mode keeps eyes and head pitch only |
 | ESP32 DevKit (WROOM-32) | Sensor node (`hardware/esp32_sensor_node`) | USB serial 921600 baud |
 | MPU6050 breakout | Headrest IMU | Inside the headrest foam, axes noted |
 | 2 x FSR 406 (square, 38 mm) + 10 kOhm resistors | Seatback pressure, wheel-rim grip force | Voltage dividers into ADC1 pins |
 | Copper tape, 2 pads | Capacitive touch zones on the rim | Left and right hand positions |
 | 10 kOhm potentiometer or torque sensor | Steering-torque proxy | Bench stand-in for the EPS torque signal |
-| 2 x USB-CAN adapter (CANable / PCAN-USB), or MCP2515 HAT on a Pi | ECU and gateway on a real CAN bus | 120 Ohm termination at both ends |
-| Second machine or Pi | Gateway / actuator side (`run_gateway.py`) | Can be the same PC on a virtual channel |
-| 4G USB modem (optional) | Real cellular bearer for the MEC | The SMS fallback uses the same modem |
+| 2 x CAN node: ESP32 DevKit (WROOM-32) + MCP2551 transceiver, each with a Schottky diode (1N5819/BAT85), 10 kOhm, 1 kOhm and 2 kOhm resistors and 100 nF | ECU and gateway on a real CAN bus (`esp32_can_bridge`) | 120 Ohm termination at both ends. Replaces a commercial USB-CAN adapter (CANable, PCAN-USB) or an MCP2515 HAT, which also work |
+| Second machine or Pi | Gateway / actuator side (`run_gateway.py`) | Can be the same PC: on a virtual channel, or with one ESP32 CAN node per COM port |
+| 4G USB modem (optional) | Real cellular bearer for the MEC | Not driven by the software yet: the cellular link and its SMS fallback are simulated |
 
 ## Wiring
 
@@ -50,6 +50,46 @@ Steer pot─GPIO32──────┘                    │ cellular / SMS
 
 Without CAN hardware, `--can virtual` on both commands runs the same frames
 over python-can's in-process bus.
+
+## CAN without a USB-CAN adapter: ESP32 + MCP2551
+
+The ESP32 has a CAN 2.0 controller built in (TWAI), so an ESP32 DevKit and an
+MCP2551 transceiver make a CAN node. `esp32_can_bridge/esp32_can_bridge.ino`
+makes it behave like a USB-CAN adapter: it speaks the slcan (Lawicel) text
+protocol over USB, which python-can drives as `--can slcan:<port>@921600`.
+Build two, one for the edge host and one for the gateway; both can plug into
+the same PC.
+
+The MCP2551 runs on 5 V and the ESP32 on 3.3 V: its RXD output would exceed
+the ESP32 pin rating, and a 3.3 V level on TXD is below the 3.5 V the MCP2551
+needs to read a high level, hence the divider and the diode.
+
+| ESP32 DevKit pin | Connection | MCP2551 pin |
+|---|---|---|
+| 5V (VIN) | direct, plus 100 nF from VDD to GND | 3 VDD |
+| GND | direct | 2 VSS |
+| GPIO25 (CAN TX) | Schottky diode, band (cathode) at GPIO25, anode at TXD; plus 10 kΩ from TXD to 5V | 1 TXD |
+| GPIO26 (CAN RX) | 1 kΩ from RXD to GPIO26, and 2 kΩ from GPIO26 to GND (5 V → 3.3 V) | 4 RXD |
+| GND | direct (high-speed mode) | 8 Rs |
+| – | not connected | 5 Vref |
+| – | twisted pair to the other node; 120 Ω across CANH and CANL at each end of the bus | 7 CANH, 6 CANL |
+
+When GPIO25 is low it pulls TXD low through the diode (about 0.3 V, a valid
+low); when it is high the diode blocks and the 10 kΩ pulls TXD to a full 5 V.
+
+Bring-up (Arduino IDE, board "ESP32 Dev Module", core 2.x or 3.x):
+
+1. Flash `esp32_can_bridge.ino` on both boards and wire them as above; join the
+   two CANH, the two CANL and the two GND, with a 120 Ω resistor at each end.
+2. Note the two COM ports (Device Manager on Windows, `/dev/ttyUSB*` on Linux).
+3. Gateway side: `python run_gateway.py --can slcan:COM8@921600 --key-file secrets/secoc.key`
+4. ECU side: `python run_realtime.py --source hardware --serial COM5 --camera 1 --can slcan:COM7@921600 --key-file secrets/secoc.key`
+
+The gateway should print the verified `0x120` frames every 100 ms. A bridge
+whose frames nobody acknowledges (the other node unplugged or the wiring
+wrong) goes bus-off and recovers by itself once the bus is fixed.
+`tests/test_hardware.py::test_slcan_transport_used_by_the_esp32_can_bridge`
+checks the slcan framing on the host side.
 
 ## Phase 2 validation plan
 

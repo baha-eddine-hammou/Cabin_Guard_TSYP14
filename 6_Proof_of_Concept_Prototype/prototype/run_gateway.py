@@ -1,9 +1,10 @@
 """Bench vehicle gateway: listens on CAN, verifies and supervises CabinGuard commands.
 
 Runs on the actuator side of the bus (a second laptop, a Raspberry Pi with an
-MCP2515 hat, or the same PC on a virtual channel):
+MCP2515 hat, an ESP32 + MCP2551 slcan bridge, or the same PC on a virtual channel):
 
     python run_gateway.py --can socketcan:can0 --key-file secrets/secoc.key
+    python run_gateway.py --can slcan:COM8@921600 --key-file secrets/secoc.key
 
 It prints what it would command the brakes, hazards and parking brake to do,
 every rejected frame, and the ECU alive-timeout behaviour, using exactly the
