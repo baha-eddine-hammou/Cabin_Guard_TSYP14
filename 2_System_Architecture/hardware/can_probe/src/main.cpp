@@ -84,8 +84,8 @@ void loop() {
     Serial.println("    CANL reads ~0 V: the GPIO34 wire is not on pin 6, or the transceiver is off (supply < ~4 V).");
   } else if (drop > 400) {
     Serial.println("    TRANSCEIVER DRIVES THE BUS: the MCP2551 works.");
-    Serial.printf("    RX followed the dominant level %d/10 times %s\n", rx_low_during_dom,
-                  rx_highs == 0 ? "(RX wire unplugged, as it must be at 5 V)" : "");
+    if (rx_highs == 20) Serial.printf("    RX followed the dominant level %d/10 times\n", rx_low_during_dom);
+    else Serial.println("    (RX wire unplugged: receiver not checked, as it must be at 5 V without the divider)");
   } else {
     Serial.println("    CANL does not move: the chip does not drive the bus.");
     Serial.println("    On 3.3 V this is expected (the MCP2551 keeps its driver off below ~4 V).");

@@ -76,6 +76,13 @@ needs to read a high level, hence the divider and the diode.
 
 When GPIO25 is low it pulls TXD low through the diode (about 0.3 V, a valid
 low); when it is high the diode blocks and the 10 kΩ pulls TXD to a full 5 V.
+On our bench MCP2551 a plain wire from GPIO25 to TXD also worked at 5 V
+(`can_probe/`: CANL fell from 2.66 V to 1.3 V on every dominant pulse), so the
+diode and its pull-up are optional in practice; the RXD divider is not.
+
+`can_probe/` (PlatformIO) checks a node without any resistor: with the RXD wire
+unplugged it reads CANL (0 to 2.5 V) on GPIO34 while pulsing TXD, which tells a
+missing TX wire, an unpowered transceiver and a working one apart.
 
 Test each node alone first: `can_selftest/` is a PlatformIO project (open the
 folder in VS Code, Upload, Monitor at 115200 baud). With one ESP32, one MCP2551
