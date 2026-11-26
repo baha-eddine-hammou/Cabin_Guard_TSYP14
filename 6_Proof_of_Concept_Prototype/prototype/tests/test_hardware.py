@@ -55,3 +55,19 @@ def test_snapshot_from_parsed_samples_matches_simulator_contract():
     from cabinguard.simulator import SensorSnapshot
     s = SensorSnapshot(t=0.0)
     assert {"camera_t", "imu_t", "seat_t", "new_beats", "imu_window_g"} <= set(vars(s))
+
+
+def test_slcan_transport_used_by_the_esp32_can_bridge():
+    """A 0x120 frame survives the slcan text protocol the ESP32 + MCP2551 bridge speaks."""
+    pytest.importorskip("can")
+    pytest.importorskip("serial")
+    from cabinguard.hardware import CanBus
+
+    # loop:// echoes every byte written: the bitrate and open commands come back first and
+    # must be dropped by the flush, then our own frame comes back as a received one.
+    bus = CanBus("slcan", "loop://", sleep_after_open=0)
+    assert bus.drain() == []
+    payload = bytes.fromhex("31A0420B7F123456")
+    bus.send(0x120, payload)
+    assert bus.drain() == [(0x120, payload)]
+    bus.close()

@@ -8,6 +8,11 @@
     python run_realtime.py --source hardware --serial /dev/ttyUSB0 --camera 0 \
         --can socketcan:can0 --key-file secrets/secoc.key
 
+    # no USB-CAN adapter: an ESP32 + MCP2551 bridge per node, speaking slcan
+    # (2_System_Architecture/hardware/esp32_can_bridge); on Windows, e.g.
+    python run_realtime.py --source hardware --serial COM5 --camera 1 \
+        --can slcan:COM7@921600 --key-file secrets/secoc.key
+
 The loop runs every 100 ms, measures each cycle's compute time against that
 deadline and reports latency percentiles at exit. The ECU goes fail-silent
 after three consecutive overruns, exactly as in the simulated fault tests.

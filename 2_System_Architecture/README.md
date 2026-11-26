@@ -44,7 +44,8 @@ No. 157, with design values of our own.
 **Built for Phase 1 and the Phase 2 bench:** a laptop as the edge host, an
 ESP32 DevKit (WROOM-32) sensor node with the MPU6050, two FSR 406 force sensors,
 two capacitive touch pads and a steering-torque potentiometer, a USB camera
-with an 850 nm LED ring, and two USB-CAN adapters for a real 500 kbit/s bus.
+with an 850 nm LED ring, and a real 500 kbit/s CAN bus between two nodes made
+of an ESP32 and an MCP2551 transceiver (commercial USB-CAN adapters also work).
 Parts list (about 150 EUR without the host), wiring, bring-up and the Phase 2
 validation plan are in [`hardware/README.md`](hardware/README.md).
 
@@ -78,6 +79,7 @@ every command, bounds the deceleration and supervises the host's alive signal.
 |---|---|
 | `hardware/README.md` | Phase 2 bench: bill of materials, wiring, bring-up, validation plan |
 | `hardware/esp32_sensor_node/esp32_sensor_node.ino` | ESP32 sensor-node firmware |
+| `hardware/esp32_can_bridge/esp32_can_bridge.ino` | ESP32 + MCP2551 CAN node that acts as a USB-CAN adapter (slcan) for the bench bus |
 | `figures/architecture.tex`, `.pdf`, `.png` | the architecture diagram above |
 | `figures/*.svg` | early concept diagrams (CAN/V2X frame structure, wiring, software pipeline); the architecture diagram supersedes them where they differ |
 

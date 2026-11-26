@@ -341,11 +341,16 @@ class HardwareSource:
 class CanBus:
     """python-can backed implementation of the pipeline's ``Bus`` interface."""
 
-    def __init__(self, interface: str = "virtual", channel: str = "cabinguard", bitrate: int = 500000):
+    def __init__(self, interface: str = "virtual", channel: str = "cabinguard", bitrate: int = 500000, **extra):
         import can
-        kw = {"bitrate": bitrate} if interface == "socketcan" else {}
+        kw = {"bitrate": bitrate} if interface in ("socketcan", "slcan", "pcan") else {}
+        kw.update(extra)
         self.can = can
         self.bus = can.Bus(interface=interface, channel=channel, receive_own_messages=False, **kw)
+        if interface == "slcan":
+            # An ESP32 bridge (2_System_Architecture/hardware/esp32_can_bridge) can reset when its
+            # port opens; drop its boot text and the command acknowledgements before the first frame.
+            self.bus.flush()
         self.frames: list = []
 
     def send(self, arb_id: int, data: bytes) -> None:
