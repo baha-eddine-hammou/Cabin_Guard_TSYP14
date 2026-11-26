@@ -77,6 +77,13 @@ needs to read a high level, hence the divider and the diode.
 When GPIO25 is low it pulls TXD low through the diode (about 0.3 V, a valid
 low); when it is high the diode blocks and the 10 kΩ pulls TXD to a full 5 V.
 
+Test each node alone first: `can_selftest/` is a PlatformIO project (open the
+folder in VS Code, Upload, Monitor at 115200 baud). With one ESP32, one MCP2551
+and one 120 Ω between CANH and CANL, it checks the receiver's idle level, a
+raw TX → bus → RX loopback, then sends `0x120` frames in the controller's
+no-acknowledge mode and reads each one back through the transceiver. Every
+failure prints the wire to check; the on-board LED stays on when the node passes.
+
 Bring-up (Arduino IDE, board "ESP32 Dev Module", core 2.x or 3.x):
 
 1. Flash `esp32_can_bridge.ino` on both boards and wire them as above; join the
