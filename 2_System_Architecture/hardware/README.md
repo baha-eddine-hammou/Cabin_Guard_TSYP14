@@ -108,8 +108,33 @@ the RXD divider is not. At 3.3 V the MCP2551 keeps its bus driver off.
 2. Run `can_selftest/` on each node until it reports `NODE OK`.
 3. Upload `cabin_node/` to ESP32 #1 and `can_bridge/` to ESP32 #2; note their
    COM ports (Device Manager on Windows, `/dev/ttyUSB*` on Linux).
-4. Gateway side: `python run_gateway.py --can slcan:COM8@921600 --key-file secrets/secoc.key`
-5. Edge host: `python run_realtime.py --source hardware --serial COM5 --camera 0 --can node --key-file secrets/secoc.key`
+4. Calibrate the sensors once they are mounted (about a minute):
+   `python calibrate_bench.py --serial COM5`, then check with
+   `python calibrate_bench.py --serial COM5 --check`.
+5. Gateway side: `python run_gateway.py --can slcan:COM8@921600 --key-file secrets/secoc.key`
+6. Edge host: `python run_realtime.py --source hardware --serial COM5 --camera 0 --can node --key-file secrets/secoc.key`
+
+### Calibration
+
+Seats, wheels and sensors read differently, while the detector expects fixed
+conventions: seatback pressure 0.85 sitting upright and 0.15 slumped, a grip
+threshold a convulsing hand exceeds, 0 Nm with the wheel at rest, and touch
+pads that tell a hand from no hand. `calibrate_bench.py` asks for five poses
+(seat empty; sitting upright with hands on the pads; slumped forward; squeezing
+the rim; turning the steering knob), records each for 3 s, and then:
+
+| Sensor | What it derives | Where it goes |
+|---|---|---|
+| Touch pads | threshold halfway between hands off and hands on, per pad | sent to the cabin node, stored in its flash |
+| Seatback FSR | upright reading → 0.85, slumped reading → 0.15 | `data/bench_calibration.json` |
+| Rim FSR | CLENCHED threshold 60 % of the way from normal grip to a full squeeze | same file |
+| Steering knob | centre at rest, ±10 Nm at the ends of its travel | same file |
+| Headrest IMU | nothing to map (orientation-free features); checks it reads 1 g | warning only |
+
+A sensor whose poses are too close to tell apart keeps its default and gets a
+warning naming the wire or placement to check. `run_realtime.py` and
+`run_jury_demo.py` load the file automatically (`--calibration` to choose
+another); `--check` shows live what the detector will see.
 
 The edge host prints `CAN running tx_ok=… tx_fail=0` every second, and the
 gateway prints `ecu_fault=False` while the authenticated `0x120` frames arrive.

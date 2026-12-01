@@ -24,7 +24,7 @@ import webbrowser
 from pathlib import Path
 
 from cabinguard.paths import DATA
-from run_realtime import load_key
+from run_realtime import load_bench_calibration, load_key
 
 ROOT = Path(__file__).resolve().parent
 DEVICE_WAIT_S = 6.0          # a Windows camera can take several seconds to deliver its first frame
@@ -65,6 +65,7 @@ def main() -> None:
                          "on --serial) or a python-can spec such as slcan:COM7@921600")
     ap.add_argument("--gateway-can", default=None,
                     help="where the gateway reads the real bus, e.g. slcan:COM8@921600 (the gateway's ESP32)")
+    ap.add_argument("--calibration", default=None, help="sensor calibration file (default data/bench_calibration.json)")
     ap.add_argument("--record", action="store_true", help="write every cycle to data/demo_sessions/")
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
@@ -84,7 +85,7 @@ def main() -> None:
         camera = CameraFrontEnd(args.camera)
     if args.serial:
         from cabinguard.hardware import SerialSensorNode
-        node = SerialSensorNode(args.serial)
+        node = SerialSensorNode(args.serial, calibration=load_bench_calibration(args.calibration))
     if camera is not None or node is not None:
         error = wait_for_devices(camera, node)
         if error:
