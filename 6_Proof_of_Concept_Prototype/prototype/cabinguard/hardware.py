@@ -40,6 +40,13 @@ clock = time.perf_counter          # one high-resolution clock for every timesta
 
 SYNC = b"\xA5\x5A"
 FRAME = struct.Struct("<2sHI3hHHBHBH")
+# The cabin node (2_System_Architecture/hardware/cabin_node) also carries CAN over the same
+# USB link; lib/cg_link/cg_link.h is the firmware side of these three formats.
+CAN_SYNC = b"\xA5\x5C"
+CAN_FRAME = struct.Struct("<2sHB8sH")            # id, dlc, data[8], CRC: 15 bytes, both directions
+STATUS_FRAME = struct.Struct("<2sBBBHHHH")       # state, tec, rec, tx_ok, tx_fail, rx, CRC: 13 bytes
+CAN_STATES = {0: "stopped", 1: "running", 2: "bus-off", 3: "recovering", 4: "not started"}
+_FRAME_LEN = {0x5A: FRAME.size, 0x5C: CAN_FRAME.size, 0x5E: STATUS_FRAME.size}
 ACC_LSB_PER_G = 8192.0
 IMU_FS = 100.0
 FSR_FULL_SCALE = 4095.0
@@ -75,32 +82,65 @@ def encode_node_frame(seq, node_ms, acc_raw, fsr, grip_force, touch, steer, flag
     return body + struct.pack("<H", crc16_ccitt(body))
 
 
+def encode_can_frame(arb_id: int, data: bytes) -> bytes:
+    """A CAN frame on the cabin node's USB link (host to node or node to host)."""
+    data = bytes(data)
+    if len(data) > 8:
+        raise ValueError("classic CAN carries at most 8 data bytes")
+    body = CAN_FRAME.pack(CAN_SYNC, arb_id & 0x7FF, len(data), data.ljust(8, b"\0"), 0)[:-2]
+    return body + struct.pack("<H", crc16_ccitt(body))
+
+
 class NodeParser:
-    """Byte-stream parser with resynchronisation, CRC check and gap counting."""
+    """Byte-stream parser with resynchronisation, CRC check and gap counting.
+
+    Sensor samples are returned by ``feed``; CAN frames and bus-status frames from a cabin
+    node are collected in ``can_frames`` and ``can_status``.
+    """
 
     def __init__(self):
         self.buf = bytearray()
         self.crc_errors = 0
         self.lost = 0
         self._last_seq: int | None = None
+        self.can_frames: list[tuple[int, bytes]] = []
+        self.can_status: dict | None = None
 
     def feed(self, data: bytes, host_t: float) -> list[NodeSample]:
         self.buf += data
         out = []
         while True:
-            i = self.buf.find(SYNC)
+            i = self.buf.find(0xA5)
             if i < 0:
-                del self.buf[:-1]
+                self.buf.clear()
                 return out
-            if len(self.buf) - i < FRAME.size:
+            if len(self.buf) - i < 2:
                 del self.buf[:i]
                 return out
-            raw = bytes(self.buf[i:i + FRAME.size])
+            kind = self.buf[i + 1]
+            size = _FRAME_LEN.get(kind)
+            if size is None:
+                del self.buf[:i + 1]
+                continue
+            if len(self.buf) - i < size:
+                del self.buf[:i]
+                return out
+            raw = bytes(self.buf[i:i + size])
             if crc16_ccitt(raw[:-2]) != struct.unpack("<H", raw[-2:])[0]:
                 self.crc_errors += 1
                 del self.buf[:i + 1]
                 continue
-            del self.buf[:i + FRAME.size]
+            del self.buf[:i + size]
+            if kind == 0x5C:
+                _, arb, dlc, payload, _ = CAN_FRAME.unpack(raw)
+                if dlc <= 8:
+                    self.can_frames.append((arb & 0x7FF, payload[:dlc]))
+                continue
+            if kind == 0x5E:
+                _, state, tec, rec, tx_ok, tx_fail, rx, _ = STATUS_FRAME.unpack(raw)
+                self.can_status = {"state": CAN_STATES.get(state, str(state)), "tec": tec, "rec": rec,
+                                   "tx_ok": tx_ok, "tx_fail": tx_fail, "rx": rx, "host_t": host_t}
+                continue
             _, seq, ms, ax, ay, az, fsr, grip, touch, steer, flags, _ = FRAME.unpack(raw)
             if self._last_seq is not None:
                 self.lost += (seq - self._last_seq - 1) & 0xFFFF
@@ -121,11 +161,14 @@ class SerialSensorNode:
 
     def __init__(self, port: str, baud: int = 921600):
         import serial  # pyserial
-        self.ser = serial.Serial(port, baud, timeout=0.02)
+        self.ser = serial.serial_for_url(port, baudrate=baud, timeout=0.02)
         self.parser = NodeParser()
         self.acc: deque = deque(maxlen=int(2 * IMU_FS))
         self.last: NodeSample | None = None
+        self.can_rx: deque = deque(maxlen=512)       # frames a cabin node received on the bus
+        self.can_status: dict | None = None
         self._lock = threading.Lock()
+        self._wlock = threading.Lock()
         self._stop = False
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -133,11 +176,27 @@ class SerialSensorNode:
         while not self._stop:
             data = self.ser.read(256)
             if data:
-                for s in self.parser.feed(data, clock()):
-                    with self._lock:
+                samples = self.parser.feed(data, clock())
+                with self._lock:
+                    for s in samples:
                         if not s.imu_error:
                             self.acc.append(s.acc_g)
                         self.last = s
+                    if self.parser.can_frames:
+                        self.can_rx.extend(self.parser.can_frames)
+                        self.parser.can_frames.clear()
+                    self.can_status = self.parser.can_status
+
+    def send_can(self, arb_id: int, data: bytes) -> None:
+        """Ask a cabin node to put one frame on the CAN bus."""
+        with self._wlock:
+            self.ser.write(encode_can_frame(arb_id, data))
+
+    def take_can(self) -> list[tuple[int, bytes]]:
+        with self._lock:
+            out = list(self.can_rx)
+            self.can_rx.clear()
+        return out
 
     def fill(self, snap: SensorSnapshot) -> None:
         with self._lock:
@@ -338,6 +397,24 @@ class HardwareSource:
         return snap
 
 
+class NodeCanBus:
+    """The pipeline's ``Bus`` interface through a cabin node: the ESP32 that reads the sensors
+    also carries the edge host's CAN traffic on the same USB link (``run_realtime.py --can node``)."""
+
+    def __init__(self, node: SerialSensorNode):
+        self.node = node
+        self.frames: list = []
+
+    def send(self, arb_id: int, data: bytes) -> None:
+        self.node.send_can(arb_id, data)
+
+    def drain(self) -> list[tuple[int, bytes]]:
+        return self.node.take_can()
+
+    def close(self):
+        pass                             # the node owns the serial port
+
+
 class CanBus:
     """python-can backed implementation of the pipeline's ``Bus`` interface."""
 
@@ -348,7 +425,7 @@ class CanBus:
         self.can = can
         self.bus = can.Bus(interface=interface, channel=channel, receive_own_messages=False, **kw)
         if interface == "slcan":
-            # An ESP32 bridge (2_System_Architecture/hardware/esp32_can_bridge) can reset when its
+            # An ESP32 bridge (2_System_Architecture/hardware/can_bridge) can reset when its
             # port opens; drop its boot text and the command acknowledgements before the first frame.
             self.bus.flush()
         self.frames: list = []
