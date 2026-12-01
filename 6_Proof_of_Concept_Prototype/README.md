@@ -61,7 +61,17 @@ python run_jury_demo.py                             # all synthetic; opens http:
 python run_jury_demo.py --camera 0                  # live face channel from the laptop webcam
 python run_jury_demo.py --camera 1 --serial COM5    # USB webcam and the ESP32 sensor node
 python run_jury_demo.py --record                    # also writes every cycle to data/demo_sessions/*.jsonl
+python run_jury_demo.py --camera 0 --serial COM5 --can node --gateway-can slcan:COM8@921600   # real CAN bus
 ```
+
+With `--can` and `--gateway-can` the ECU's frames and the F/R/T/I attacks leave
+through the cabin node (ESP32 #1) and the dashboard's gateway reads only what
+arrives through the gateway's ESP32 (#2), so every row of the CAN panel crossed
+the physical bus; the panel then reads `REAL CAN 500 kbit/s between two nodes`
+with the node's CAN state. The bench wiring and firmware are in
+[`2_System_Architecture/hardware`](../2_System_Architecture/hardware).
+The command-line ECU injects the same attacks on its bus with
+`run_realtime.py --attack forge|replay|tamper|implausible --attack-at 15`.
 
 Keys in the browser: P plays the scripted run (forged frame at 6 s, seizure at
 14 s, stop on the hard shoulder about 45 s after play), S seizure, Y syncope,

@@ -13,8 +13,13 @@ adds only what a demonstration needs:
 
 Evidence tags: ``SYNTHETIC`` (MultimodalSensorSimulator signals: they exercise
 the software, they are not detection performance), ``LIVE`` (a device now),
-``INJECTED`` (an operator fault or attack). The vehicle is a point mass on an
-in-process bus with simulated bearers, and is tagged so.
+``INJECTED`` (an operator fault or attack). The vehicle is a point mass with
+simulated bearers, and is tagged so.
+
+The bus is in-process by default. With ``can_tx`` and ``can_rx`` (two nodes on a
+physical CAN bus, e.g. the cabin node and the gateway's ESP32), the ECU's frames
+and the injected attacks leave through ``can_tx`` and the gateway reads only what
+arrives through ``can_rx``: every row of the CAN panel then crossed the wire.
 """
 from __future__ import annotations
 
@@ -23,14 +28,16 @@ import json
 import queue
 import re
 import subprocess
+import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from .. import config
-from ..can_messages import (HEALTH_ID, MRM_CMD_ID, TELEMATICS_ID, MRMCommand, MRMCommandTx, decode_health,
-                            decode_payload, encode_telematics)
+from ..attacks import ATTACKS, REPLAY_AGE, AttackInjector
+from ..can_messages import HEALTH_ID, MRM_CMD_ID, TELEMATICS_ID, decode_health, decode_payload, encode_telematics
 from ..feature_extraction import MAX_SENSOR_AGE_S
 from ..pipeline import Bus, CabinGuardECU, VehicleSide
 from ..simulator import EVENT_ONSET_S, MultimodalSensorSimulator, ScenarioType, SensorSnapshot
@@ -42,10 +49,8 @@ EVENT_LEAD_S = 1.0                 # event onset this long after the operator pr
 ATTACK_S = 2.0                     # each injected attack lasts this long, one frame per cycle
 BASE_DURATION_S = 900.0            # normal-driving stream length before it restarts
 EVENTS = {"seizure": ScenarioType.EPILEPTIC_SEIZURE, "syncope": ScenarioType.CARDIAC_SYNCOPE}
-ATTACKS = ("forge", "replay", "tamper", "implausible")
 FAULTS = ("blind", "imu_drop", "seat_freeze", "ecu_hang", "cellular_down")
 SEIZURE_S = 45.0                   # demo seizure: 8 s tonic, then clonic jerks, then still postictal
-REPLAY_AGE = 30                    # the replayed frame was captured this many cycles (3 s) earlier
 # channels whose signals each fault overwrites (blind also overwrites the wheel torque when the seat is simulated)
 FAULT_CHANNELS = {"blind": ("pulse", "face"), "imu_drop": ("imu",), "seat_freeze": ("seat",)}
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +75,54 @@ class TapBus(Bus):
     def send(self, arb_id: int, data: bytes, sender: str = "ECU") -> None:
         super().send(arb_id, data)
         self.cycle.append((arb_id, bytes(data), sender))
+
+
+class WireTapBus:
+    """A physical CAN bus seen from both ends: frames leave through ``tx`` (the ECU's node)
+    and the gateway reads only what arrives through ``rx`` (the gateway's node).
+
+    ``settle`` waits briefly for this cycle's frames to cross the wire and labels each
+    arrival with its sender by matching it against what was sent; a frame nobody here
+    sent is labelled as coming from another node on the bus.
+    """
+
+    SETTLE_S = 0.04                 # USB + CAN round trip budget per cycle, of the 100 ms
+
+    def __init__(self, tx, rx):
+        self.tx, self.rx = tx, rx
+        self.cycle: list[tuple[int, bytes, str]] = []
+        self.inbox: list[tuple[int, bytes]] = []
+        self.frames: list = []
+        self._sent: deque = deque(maxlen=64)      # recent (arb, data, sender), to label late arrivals too
+        rx.drain()                                 # whatever was on the wire before this session
+
+    def send(self, arb_id: int, data: bytes, sender: str = "ECU") -> None:
+        self.tx.send(arb_id, data)
+        self.cycle.append((arb_id, bytes(data), sender))
+        self._sent.append((arb_id, bytes(data), sender))
+
+    def settle(self, timeout: float | None = None) -> list[tuple[int, bytes, str]]:
+        timeout = self.SETTLE_S if timeout is None else timeout
+        deadline = time.perf_counter() + timeout
+        while True:
+            self.inbox += self.rx.drain()
+            if len(self.inbox) >= len(self.cycle) or time.perf_counter() >= deadline:
+                break
+            time.sleep(0.002)
+        out = []
+        for arb, data in self.inbox:
+            sender = "BUS (other node)"
+            for i, (a, d, who) in enumerate(self._sent):
+                if a == arb and d == data:
+                    sender = who
+                    del self._sent[i]
+                    break
+            out.append((arb, data, sender))
+        return out
+
+    def drain(self) -> list[tuple[int, bytes]]:
+        out, self.inbox = self.inbox, []
+        return out
 
 
 def restamp(snap: SensorSnapshot, now: float) -> SensorSnapshot:
@@ -136,13 +189,17 @@ class DemoEngine:
     record says so.
     """
 
-    def __init__(self, key: bytes = DEMO_KEY, camera=None, node=None, seed: int = 1, record_path: Path | None = None):
+    def __init__(self, key: bytes = DEMO_KEY, camera=None, node=None, seed: int = 1, record_path: Path | None = None,
+                 can_tx=None, can_rx=None):
         self.key, self.camera, self.node, self.seed = key, camera, node, seed
+        self.can_tx, self.can_rx = can_tx, can_rx
+        self.physical = can_tx is not None and can_rx is not None
         self.commands: queue.Queue = queue.Queue()
         self.record_path = record_path
         self._rec = None
         self.provenance_static = {
-            "vehicle": "SIM point-mass (kinematic lateral model)", "bus": "SIM in-process",
+            "vehicle": "SIM point-mass (kinematic lateral model)",
+            "bus": "REAL CAN 500 kbit/s between two nodes" if self.physical else "SIM in-process",
             "comms": "SIM bearers + PSAP",
             "key": "public demo key" if key == DEMO_KEY else "from file (software key, no HSM)",
             "recording": record_path is not None, "git": _git_commit(),
@@ -162,13 +219,12 @@ class DemoEngine:
             self.state.modes["face"] = "live"         # rPPG on a webcam is not reliable enough: pulse stays sim
         if self.node is not None:
             self.state.modes["imu"] = self.state.modes["seat"] = "live"
-        self.bus = TapBus()
+        self.bus = WireTapBus(self.can_tx, self.can_rx) if self.physical else TapBus()
         self.ecu = CabinGuardECU(self.key)
         self.vehicle = VehicleSide(self.key, seed=self.seed)
-        self.attacker = MRMCommandTx(b"\xA5" * 16)
+        self.attacks = AttackInjector()
         self.base = SimStream(ScenarioType.NORMAL_DRIVING, self.seed, 0.0, BASE_DURATION_S)
         self.event_stream: SimStream | None = None
-        self.genuine: list[bytes] = []
         self.k = 0
         self.t0: float | None = None
         self.can_rows: list[dict] = []
@@ -193,7 +249,7 @@ class DemoEngine:
             if not s.staged:      # the event's signals come from the scenario on every channel
                 s.modes = {c: "sim" for c in CHANNELS}
         elif cmd.name == "attack" and cmd.arg in ATTACKS:
-            if cmd.arg == "replay" and len(self.genuine) <= REPLAY_AGE:
+            if cmd.arg == "replay" and not self.attacks.ready("replay"):
                 self._notes.append("[demo] replay needs 3 s of captured frames: not injected yet")
                 return
             s.attack, s.attack_until = cmd.arg, now + ATTACK_S
@@ -275,12 +331,12 @@ class DemoEngine:
         self.bus.cycle = []
         d = self.ecu.step(snap, self.vehicle.speed_ms, self.bus, hang="ecu_hang" in s.faults)
         if self.bus.cycle and self.bus.cycle[-1][0] == MRM_CMD_ID:
-            self.genuine.append(self.bus.cycle[-1][1])
-            del self.genuine[:-200]
+            self.attacks.capture(self.bus.cycle[-1][1])
         self._inject_attack(now)
         if self.k % 10 == 0:          # 0x122 status, once a second, unauthenticated; the gateway ignores it
             self.bus.send(TELEMATICS_ID, self._telematics_payload(), "Telematics")
-        frames = list(self.bus.cycle)
+        # on a physical bus the gateway sees what crossed the wire, in arrival order
+        frames = self.bus.settle() if self.physical else list(self.bus.cycle)
         gw = self.vehicle.gateway
         n_before = gw.n_verdicts
         g = self.vehicle.step(now, self.bus, self.ecu, driver_brake=snap.brake_pedal)
@@ -301,21 +357,9 @@ class DemoEngine:
         if s.attack is None or now > s.attack_until:
             s.attack = None
             return
-        stop = MRMCommand(phase=3, active=True, hazards=True, decel_mss=-4.0, etiology="Seizure", shoulder=True)
-        if s.attack == "forge":                        # an attacker without the key
-            self.attacker.secoc.fv = self.ecu.tx.secoc.fv              # claims the next freshness value
-            self.bus.send(MRM_CMD_ID, self.attacker.frame(stop), "ATTACKER")
-        elif s.attack == "replay" and len(self.genuine) > REPLAY_AGE:
-            self.bus.send(MRM_CMD_ID, self.genuine[-REPLAY_AGE], "ATTACKER")    # a frame captured 3 s ago
-        elif s.attack == "tamper" and self.genuine:
-            g = bytearray(self.genuine[-1])
-            g[0] ^= 0x0B                                 # flip phase/active bits of a copied frame
-            g[4] = (g[4] + 1) & 0xFF                     # claim the next freshness value
-            self.bus.send(MRM_CMD_ID, bytes(g), "ATTACKER")
-        elif s.attack == "implausible":                # a compromised ECU: valid key, impossible command
-            # -6 m/s^2 is beyond the gateway's -4 m/s^2 limit, so the frame is implausible in every phase
-            harsh = MRMCommand(phase=3, active=True, hazards=True, decel_mss=-6.0, etiology="Seizure", shoulder=True)
-            self.bus.send(MRM_CMD_ID, self.ecu.tx.frame(harsh), "ECU (compromised)")
+        f = self.attacks.frame(s.attack, self.ecu)
+        if f is not None:
+            self.bus.send(MRM_CMD_ID, *f)
 
     # ------------------------------------------------------------- record ---
     @staticmethod
@@ -398,6 +442,7 @@ class DemoEngine:
                         "doors_unlock": bool(getattr(ecu, "last_dyn", None) and ecu.last_dyn.doors_unlocked)},
             "can": rows,
             "counters": {**veh.gateway.rx.secoc.rejected, "implausible": veh.gateway.rejected_implausible},
+            "bus_status": self._bus_status(),
             "telematics": self._telematics(),
             "log": self._new_log_lines(),
         }
@@ -418,6 +463,13 @@ class DemoEngine:
                 "corroborating_by_class": {c: sorted(d.raw.corroborating_sensors(c)) for c in ("Syncope", "Seizure")},
             }
         return rec
+
+    def _bus_status(self) -> dict | None:
+        """The CAN controller state a cabin node reports once a second (physical bus only)."""
+        if not self.physical:
+            return None
+        cs = getattr(getattr(self.can_tx, "node", None), "can_status", None)
+        return {"wire": True, "node": None if cs is None else {k: v for k, v in cs.items() if k != "host_t"}}
 
     def _telematics(self) -> dict:
         veh = self.vehicle

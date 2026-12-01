@@ -113,6 +113,11 @@ the RXD divider is not. At 3.3 V the MCP2551 keeps its bus driver off.
 
 The edge host prints `CAN running tx_ok=… tx_fail=0` every second, and the
 gateway prints `ecu_fault=False` while the authenticated `0x120` frames arrive.
+For the jury, the dashboard drives the same bus:
+`python run_jury_demo.py --camera 0 --serial COM5 --can node --gateway-can slcan:COM8@921600`
+(one PC, both ESP32 plugged in); its attack keys then put the forged, replayed,
+tampered or implausible frames on the wire. For an attack from the command line:
+`python run_realtime.py ... --can node --attack forge --attack-at 15`.
 A node whose frames nobody acknowledges (the other node unplugged or the
 wiring wrong) goes bus-off, which the edge host shows as `CAN bus-off`, and
 recovers by itself once the bus is fixed.
@@ -129,7 +134,10 @@ node and an attacker node that forges `0x120` without the SecOC key, with the
 real `run_realtime.py --can node` and `run_gateway.py --can slcan:` on top: the
 gateway receives the authenticated command stream, rejects every forged frame
 by its MAC, never actuates, and raises the alive timeout when the edge host
-stops. It needs Linux and g++ (it runs in CI); on Windows use WSL.
+stops. A third test runs the jury dashboard engine on the
+simulated real bus: genuine `0x120` frames cross the wire and pass, forged and
+replayed frames injected from the dashboard cross it and fail the MAC, and the
+vehicle never brakes. It needs Linux and g++ (it runs in CI); on Windows use WSL.
 
 ## Phase 2 validation plan
 

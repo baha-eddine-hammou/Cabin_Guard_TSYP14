@@ -15,6 +15,9 @@
         --can node --key-file secrets/secoc.key
     python run_gateway.py --can slcan:COM8@921600 --key-file secrets/secoc.key
 
+    # inject an attack on the bus from 15 s to 17 s (forge, replay, tamper, implausible)
+    python run_realtime.py --source hardware --serial COM5 --can node --attack forge --attack-at 15
+
 The loop runs every 100 ms, measures each cycle's compute time against that
 deadline and reports latency percentiles at exit. The ECU goes fail-silent
 after three consecutive overruns, exactly as in the simulated fault tests.
@@ -29,6 +32,8 @@ from pathlib import Path
 import numpy as np
 
 from cabinguard import config
+from cabinguard.attacks import ATTACKS, AttackInjector
+from cabinguard.can_messages import MRM_CMD_ID
 from cabinguard.pipeline import Bus, CabinGuardECU, VehicleSide
 from cabinguard.hardware import clock
 from cabinguard.simulator import MultimodalSensorSimulator, ScenarioType
@@ -83,6 +88,10 @@ def main() -> None:
                          "socketcan:can0 | pcan:PCAN_USBBUS1 ...")
     ap.add_argument("--key-file", default=os.environ.get("CABINGUARD_KEY_FILE"))
     ap.add_argument("--fast", action="store_true", help="do not pace to wall clock (simulation only)")
+    ap.add_argument("--attack", choices=ATTACKS, default=None,
+                    help="inject this attack on the ECU's bus (forge, replay, tamper, implausible)")
+    ap.add_argument("--attack-at", type=float, default=15.0, help="attack start, seconds after the loop starts")
+    ap.add_argument("--attack-for", type=float, default=2.0, help="attack length in seconds, one frame per cycle")
     args = ap.parse_args()
 
     key = load_key(args.key_file)
@@ -102,6 +111,7 @@ def main() -> None:
         source = HardwareSource(node, CameraFrontEnd(args.camera) if args.camera is not None else None)
         time.sleep(2.5)                                  # fill the 2 s IMU window
 
+    attacks, n_attack = AttackInjector(), 0
     compute_ms, t0, k = [], clock(), 0
     speed = config.HIGHWAY_CRUISE_SPEED_MS
     try:
@@ -119,6 +129,15 @@ def main() -> None:
             d = ecu.step(snap, vehicle.speed_ms if vehicle else speed, ecu_bus)
             if d is not None:
                 compute_ms.append((time.perf_counter() - c0) * 1000)
+                attacks.capture(ecu.last_mrm_frame)
+            rel = snap.t - (t0 if source else 0)
+            if args.attack and args.attack_at <= rel < args.attack_at + args.attack_for:
+                f = attacks.frame(args.attack, ecu)
+                if f is not None:
+                    ecu_bus.send(MRM_CMD_ID, f[0])
+                    n_attack += 1
+                    if n_attack == 1:
+                        print(f"[attack] {args.attack}: injecting 0x120 frames from {f[1]} for {args.attack_for:.0f} s")
             if vehicle is not None:
                 g = vehicle.step(snap.t, veh_bus, ecu, driver_brake=snap.brake_pedal)
             if k % 10 == 0:
@@ -140,6 +159,8 @@ def main() -> None:
     ms = np.array(compute_ms or [0.0])
     print(f"\ncycles={ms.size}  compute ms: median={np.median(ms):.2f} p99={np.percentile(ms, 99):.2f} "
           f"max={ms.max():.2f}  deadline={config.FUSION_DT * 1000:.0f}  overruns={ecu.overruns}")
+    if args.attack:
+        print(f"attack frames injected: {n_attack} ({args.attack})")
     if vehicle is not None:
         print(f"MEC at PSAP: {[(m.etiology, m.confidence) for m in vehicle.received_mec]}")
 

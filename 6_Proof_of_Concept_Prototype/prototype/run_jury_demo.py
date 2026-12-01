@@ -5,6 +5,10 @@
     python run_jury_demo.py --camera 1 --serial COM5   # USB webcam + ESP32 sensor node
     python run_jury_demo.py --record              # also write data/demo_sessions/<time>.jsonl
 
+    # two ESP32 + MCP2551 on a real CAN bus: the cabin node (sensors + ECU frames)
+    # and the gateway's node; F/R/T/I attacks then cross the wire too
+    python run_jury_demo.py --camera 0 --serial COM5 --can node --gateway-can slcan:COM8@921600
+
 Keys in the browser: P scripted 2-minute run, S seizure, Y syncope, F/R/T/I CAN
 attacks (forge, replay, tamper, compromised ECU), B/U/H/C faults (blind
 camera, IMU unplugged, ECU hang, cellular down), Esc reset, L light/dark.
@@ -56,6 +60,11 @@ def main() -> None:
     ap.add_argument("--serial", default=None, help="ESP32 sensor node port, e.g. COM5 or /dev/ttyUSB0")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--key-file", default=os.environ.get("CABINGUARD_KEY_FILE"))
+    ap.add_argument("--can", default=None,
+                    help="send the ECU's frames and the attacks on a real CAN bus: node (through the cabin node "
+                         "on --serial) or a python-can spec such as slcan:COM7@921600")
+    ap.add_argument("--gateway-can", default=None,
+                    help="where the gateway reads the real bus, e.g. slcan:COM8@921600 (the gateway's ESP32)")
     ap.add_argument("--record", action="store_true", help="write every cycle to data/demo_sessions/")
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
@@ -83,10 +92,26 @@ def main() -> None:
                 if dev is not None:
                     dev.close()
             raise SystemExit(error)
+    can_tx = can_rx = None
+    if args.can or args.gateway_can:
+        if not (args.can and args.gateway_can):
+            raise SystemExit("a real bus needs both ends: --can (the ECU's node) and --gateway-can (the gateway's node)")
+        from cabinguard.hardware import CanBus, NodeCanBus
+        if args.can == "node":
+            if node is None:
+                raise SystemExit("--can node sends through the cabin node: give its port with --serial")
+            can_tx = NodeCanBus(node)
+        else:
+            iface, _, chan = args.can.partition(":")
+            can_tx = CanBus(iface, chan)
+        iface, _, chan = args.gateway_can.partition(":")
+        can_rx = CanBus(iface, chan)
+        print(f"real CAN bus: ECU frames out through {args.can}, gateway reads {args.gateway_can}")
     record = None
     if args.record:
         record = DATA / "demo_sessions" / time.strftime("%Y%m%d-%H%M%S.jsonl")
-    runner = DemoRunner(DemoEngine(key, camera=camera, node=node, record_path=record)).start()
+    runner = DemoRunner(DemoEngine(key, camera=camera, node=node, record_path=record,
+                                   can_tx=can_tx, can_rx=can_rx)).start()
     url = f"http://127.0.0.1:{args.port}/"
     print(f"CabinGuard demo on {url}  (Ctrl+C to stop)")
     timer = None
@@ -102,7 +127,7 @@ def main() -> None:
         if timer is not None:
             timer.cancel()
         runner.stop()
-        for dev in (camera, node):
+        for dev in (can_tx, can_rx, camera, node):
             if dev is not None:
                 dev.close()
 
