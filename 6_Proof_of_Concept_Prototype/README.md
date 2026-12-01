@@ -70,6 +70,9 @@ arrives through the gateway's ESP32 (#2), so every row of the CAN panel crossed
 the physical bus; the panel then reads `REAL CAN 500 kbit/s between two nodes`
 with the node's CAN state. The bench wiring and firmware are in
 [`2_System_Architecture/hardware`](../2_System_Architecture/hardware).
+Before a live demo, calibrate the mounted sensors once with
+`python calibrate_bench.py --serial COM5` (five poses, about a minute); both
+runners then load `data/bench_calibration.json` automatically.
 The command-line ECU injects the same attacks on its bus with
 `run_realtime.py --attack forge|replay|tamper|implausible --attack-at 15`.
 

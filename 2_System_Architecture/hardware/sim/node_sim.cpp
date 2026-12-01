@@ -194,10 +194,13 @@ int main(int argc, char **argv) {
   slcan::Engine engine(sp);
   cglink::HostParser host;
   cglink::CanStatus st = {1, 0, 0, 0, 0, 0};
+  uint16_t touch_thr[2] = {30, 30};          // firmware default until the host calibrates
+  const uint16_t touch_raw[2] = {14, 17};    // both hands on the pads (an untouched pad reads ~60)
   uint16_t seq = 0;
   uint32_t forged = 0;
   const double t0 = now_s();
   double next_sample = t0, next_status = t0 + 1.0, next_attack = t0 + period_ms / 1000.0;
+  double next_touch = t0 + 0.2;
 
   while (!stop_flag && (duration <= 0 || now_s() - t0 < duration)) {
     pollfd p[2] = {{bus.fd, POLLIN, 0}, {pty.master, POLLIN, 0}};
@@ -231,7 +234,10 @@ int main(int argc, char **argv) {
             engine.feed((char)buf[i]);
           } else {
             cglink::CanFrame c;
-            if (host.feed(buf[i], c)) { bus.send(c.id, false, false, c.dlc, c.data); st.tx_ok++; }
+            cglink::Settings set;
+            cglink::HostMsg m = host.feed(buf[i], c, set);
+            if (m == cglink::HOST_CAN) { bus.send(c.id, false, false, c.dlc, c.data); st.tx_ok++; }
+            if (m == cglink::HOST_SETTINGS) { touch_thr[0] = set.touch_threshold[0]; touch_thr[1] = set.touch_threshold[1]; }
           }
         }
       }
@@ -241,9 +247,16 @@ int main(int argc, char **argv) {
     if (mode == "cabin") {
       while (t >= next_sample) {                       // 100 Hz, catching up after a stall
         cglink::SensorSample s = sample(seq++, next_sample - t0);
+        s.touch = (touch_raw[0] < touch_thr[0] ? 1 : 0) | (touch_raw[1] < touch_thr[1] ? 2 : 0);
         uint8_t f[cglink::SENSOR_LEN];
         pty.write(f, cglink::encode_sensor(s, f));
         next_sample += 0.01;
+      }
+      if (t >= next_touch) {
+        next_touch += 0.2;
+        cglink::TouchReport tr = {{touch_raw[0], touch_raw[1]}, {touch_thr[0], touch_thr[1]}};
+        uint8_t f[cglink::TOUCH_LEN];
+        pty.write(f, cglink::encode_touch(tr, f));
       }
       if (t >= next_status) {
         next_status += 1.0;

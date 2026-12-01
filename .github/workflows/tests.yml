@@ -22,3 +22,18 @@ jobs:
         run: python -m pytest -q
       - name: Manuscript rules
         run: python tools/check_manuscript.py 1_IEEE_Research_Paper/IEEE_Research_Paper_CabinGuard.tex
+
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Compile the ESP32 firmware
+        run: |
+          for p in cabin_node can_bridge can_selftest can_probe; do
+            pio run -d 2_System_Architecture/hardware/$p
+          done

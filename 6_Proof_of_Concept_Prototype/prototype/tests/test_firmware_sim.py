@@ -51,18 +51,29 @@ def test_firmware_frames_match_the_host_parser_byte_for_byte(tmp_path):
           dump(f, cglink::encode_can(c, f));
           cglink::CanStatus st = {1, 3, 0, 40, 2, 7};
           dump(f, cglink::encode_status(st, f));
-          cglink::HostParser p; cglink::CanFrame out = {}; size_t n = cglink::encode_can(c, f); int got = 0;
-          uint8_t noisy[40] = {0xA5, 0xA5, 0x00};
-          memcpy(noisy + 3, f, n);
-          for (size_t i = 0; i < n + 3; i++) got += p.feed(noisy[i], out);
-          printf("%d %03X %u %02X\n", got, out.id, out.dlc, out.data[7]);
+          cglink::TouchReport tr = {{14, 61}, {37, 40}};
+          dump(f, cglink::encode_touch(tr, f));
+          cglink::Settings want = {{37, 40}};
+          dump(f, cglink::encode_settings(want, f));
+          cglink::HostParser p; cglink::CanFrame out = {}; cglink::Settings set = {}; int got = 0;
+          uint8_t noisy[64] = {0xA5, 0xA5, 0x00};
+          size_t n = 3 + cglink::encode_can(c, noisy + 3);
+          n += cglink::encode_settings(want, noisy + n);
+          for (size_t i = 0; i < n; i++) got += p.feed(noisy[i], out, set);
+          printf("%d %03X %u %02X %u %u\n", got, out.id, out.dlc, out.data[7], set.touch_threshold[0], set.touch_threshold[1]);
         }''', tmp_path / "frames")
+    from cabinguard.hardware import NodeParser, encode_settings_frame
     lines = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout.split()
     body = STATUS_FRAME.pack(b"\xA5\x5E", 1, 3, 0, 40, 2, 7, 0)[:-2]
     assert bytes.fromhex(lines[0]) == encode_node_frame(7, 1234, (8192, -4096, 0), 2048, 100, 3, 2458, flags=1)
     assert bytes.fromhex(lines[1]) == encode_can_frame(0x120, bytes.fromhex("31A0420B7F123456"))
     assert bytes.fromhex(lines[2]) == body + struct.pack("<H", crc16_ccitt(body))
-    assert lines[3:] == ["1", "120", "8", "56"]       # the node parser resyncs past stray 0xA5 bytes
+    p = NodeParser()
+    p.feed(bytes.fromhex(lines[3]), 0.0)
+    assert p.touch_report["raw"] == (14, 61) and p.touch_report["threshold"] == (37, 40)
+    assert bytes.fromhex(lines[4]) == encode_settings_frame(37, 40)
+    # the node parses a CAN frame (1) and a settings frame (2) from the host, after stray 0xA5 bytes
+    assert lines[5:] == ["3", "120", "8", "56", "37", "40"]
 
 
 def test_edge_host_to_gateway_through_two_simulated_esp32_nodes_with_an_attacker(tmp_path):
@@ -165,3 +176,44 @@ def test_jury_dashboard_on_a_real_bus_with_attacks_crossing_the_wire(tmp_path):
     assert len(forged) >= 35 and set(forged) == {"MAC_FAIL"}, forged
     assert all(rec["vehicle"]["phase"] == 0 and rec["vehicle"]["decel"] == 0 for rec in recs)
     assert sum(rec["vehicle"]["ecu_fault"] for rec in recs[10:]) == 0          # the wire kept the gateway alive
+
+
+def test_calibration_script_and_touch_thresholds_stored_on_the_simulated_cabin_node(tmp_path):
+    pytest.importorskip("serial")
+    from cabinguard.hardware import SerialSensorNode
+
+    exe = tmp_path / "node_sim"
+    _compile((HW / "sim" / "node_sim.cpp").read_text(), exe)
+    cabin = tmp_path / "cabin"
+    sim = subprocess.Popen([str(exe), "--mode", "cabin", "--port", str(_free_port()), "--peers", str(_free_port()),
+                            "--duration", "40", "--link", str(cabin)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        assert "ready" in sim.stdout.readline()
+        out = tmp_path / "cal.json"
+        run = subprocess.run([sys.executable, "calibrate_bench.py", "--serial", str(cabin), "--yes", "--seconds", "0.4",
+                              "--out", str(out)], cwd=PROTO, capture_output=True, text=True, timeout=60)
+        # The simulated driver never changes pose, so every sensor must be flagged and keep its default,
+        # and the script must still finish, store the thresholds on the node and write the file.
+        assert run.returncode == 0, run.stdout + run.stderr
+        assert out.exists() and "stored on the ESP32" in run.stdout
+        for sensor in ("seat sensor", "rim sensor", "steering knob", "left touch pad", "right touch pad"):
+            assert sensor in run.stdout
+        assert "headrest IMU" not in run.stdout                      # the simulated IMU reads 1 g
+        check = subprocess.run([sys.executable, "calibrate_bench.py", "--serial", str(cabin), "--check", "--duration", "1.2",
+                                "--out", str(out)], cwd=PROTO, capture_output=True, text=True, timeout=60)
+        assert check.returncode == 0 and "grip ACTIVE" in check.stdout, check.stdout + check.stderr
+
+        # Thresholds sent by the host change what the node reports as touched (raw left 14, right 17).
+        node = SerialSensorNode(str(cabin))
+        try:
+            node.send_settings(10, 20)
+            deadline = time.time() + 3
+            while time.time() < deadline and (node.touch_report is None or node.touch_report["threshold"] != (10, 20)):
+                time.sleep(0.05)
+            time.sleep(0.1)
+            assert node.touch_report["threshold"] == (10, 20)
+            assert node.last.touch == 0b10                           # left 14 >= 10: untouched; right 17 < 20: touched
+        finally:
+            node.close()
+    finally:
+        sim.kill()

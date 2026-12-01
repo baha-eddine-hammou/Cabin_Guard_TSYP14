@@ -45,8 +45,10 @@ FRAME = struct.Struct("<2sHI3hHHBHBH")
 CAN_SYNC = b"\xA5\x5C"
 CAN_FRAME = struct.Struct("<2sHB8sH")            # id, dlc, data[8], CRC: 15 bytes, both directions
 STATUS_FRAME = struct.Struct("<2sBBBHHHH")       # state, tec, rec, tx_ok, tx_fail, rx, CRC: 13 bytes
+TOUCH_FRAME = struct.Struct("<2sHHHHH")         # raw left, raw right, threshold left, right, CRC: 12 bytes
+SETTINGS_FRAME = struct.Struct("<2sHHH")         # touch threshold left, right, CRC: 8 bytes, host to node
 CAN_STATES = {0: "stopped", 1: "running", 2: "bus-off", 3: "recovering", 4: "not started"}
-_FRAME_LEN = {0x5A: FRAME.size, 0x5C: CAN_FRAME.size, 0x5E: STATUS_FRAME.size}
+_FRAME_LEN = {0x5A: FRAME.size, 0x5C: CAN_FRAME.size, 0x5E: STATUS_FRAME.size, 0x5B: TOUCH_FRAME.size}
 ACC_LSB_PER_G = 8192.0
 IMU_FS = 100.0
 FSR_FULL_SCALE = 4095.0
@@ -74,11 +76,19 @@ class NodeSample:
     steer_nm: float
     imu_error: bool
     host_t: float
+    seat_adc: int = 0              # raw 12-bit readings, for the bench calibration
+    steer_adc: int = 2048
 
 
 def encode_node_frame(seq, node_ms, acc_raw, fsr, grip_force, touch, steer, flags=0) -> bytes:
     """Reference encoder (used by tests and the firmware's documentation)."""
     body = FRAME.pack(SYNC, seq & 0xFFFF, node_ms & 0xFFFFFFFF, *acc_raw, fsr, grip_force, touch, steer, flags, 0)[:-2]
+    return body + struct.pack("<H", crc16_ccitt(body))
+
+
+def encode_settings_frame(touch_threshold_left: int, touch_threshold_right: int) -> bytes:
+    """Touch thresholds for a cabin node, which stores them in its flash."""
+    body = SETTINGS_FRAME.pack(b"\xA5\x5D", int(touch_threshold_left) & 0xFFFF, int(touch_threshold_right) & 0xFFFF, 0)[:-2]
     return body + struct.pack("<H", crc16_ccitt(body))
 
 
@@ -105,6 +115,7 @@ class NodeParser:
         self._last_seq: int | None = None
         self.can_frames: list[tuple[int, bytes]] = []
         self.can_status: dict | None = None
+        self.touch_report: dict | None = None
 
     def feed(self, data: bytes, host_t: float) -> list[NodeSample]:
         self.buf += data
@@ -136,6 +147,10 @@ class NodeParser:
                 if dlc <= 8:
                     self.can_frames.append((arb & 0x7FF, payload[:dlc]))
                 continue
+            if kind == 0x5B:
+                _, raw_l, raw_r, thr_l, thr_r, _ = TOUCH_FRAME.unpack(raw)
+                self.touch_report = {"raw": (raw_l, raw_r), "threshold": (thr_l, thr_r), "host_t": host_t}
+                continue
             if kind == 0x5E:
                 _, state, tec, rec, tx_ok, tx_fail, rx, _ = STATUS_FRAME.unpack(raw)
                 self.can_status = {"state": CAN_STATES.get(state, str(state)), "tec": tec, "rec": rec,
@@ -147,11 +162,11 @@ class NodeParser:
             self._last_seq = seq
             out.append(NodeSample(seq, ms, (ax / ACC_LSB_PER_G, ay / ACC_LSB_PER_G, az / ACC_LSB_PER_G),
                                   fsr / FSR_FULL_SCALE, grip, touch, (steer - 2048) * STEER_NM_PER_COUNT,
-                                  bool(flags & 1), host_t))
+                                  bool(flags & 1), host_t, fsr, steer))
 
 
-def grip_state(touch: int, grip_force: int) -> str:
-    if grip_force >= GRIP_CLENCH_ADC:
+def grip_state(touch: int, grip_force: int, clench_adc: float = GRIP_CLENCH_ADC) -> str:
+    if grip_force >= clench_adc:
         return "CLENCHED"
     return "ACTIVE" if touch else "DISENGAGED"
 
@@ -159,9 +174,13 @@ def grip_state(touch: int, grip_force: int) -> str:
 class SerialSensorNode:
     """Reads the ESP32 node on a background thread and keeps the last 2 s of IMU data."""
 
-    def __init__(self, port: str, baud: int = 921600):
+    def __init__(self, port: str, baud: int = 921600, calibration=None):
         import serial  # pyserial
         self.ser = serial.serial_for_url(port, baudrate=baud, timeout=0.02)
+        self.calibration = calibration                # cabinguard.calibration.BenchCalibration, or None
+        self.history: deque = deque(maxlen=1000)      # last 10 s of samples, for calibrate_bench.py
+        self.touch_history: deque = deque(maxlen=100)
+        self.touch_report: dict | None = None
         self.parser = NodeParser()
         self.acc: deque = deque(maxlen=int(2 * IMU_FS))
         self.last: NodeSample | None = None
@@ -183,10 +202,19 @@ class SerialSensorNode:
                         if not s.imu_error:
                             self.acc.append(s.acc_g)
                         self.last = s
+                        self.history.append(s)
+                    if self.parser.touch_report is not None and self.parser.touch_report is not self.touch_report:
+                        self.touch_report = self.parser.touch_report
+                        self.touch_history.append(self.touch_report)
                     if self.parser.can_frames:
                         self.can_rx.extend(self.parser.can_frames)
                         self.parser.can_frames.clear()
                     self.can_status = self.parser.can_status
+
+    def send_settings(self, touch_threshold_left: int, touch_threshold_right: int) -> None:
+        """Store new touch thresholds on a cabin node (it keeps them across resets)."""
+        with self._wlock:
+            self.ser.write(encode_settings_frame(touch_threshold_left, touch_threshold_right))
 
     def send_can(self, arb_id: int, data: bytes) -> None:
         """Ask a cabin node to put one frame on the CAN bus."""
@@ -207,9 +235,15 @@ class SerialSensorNode:
             if not s.imu_error and len(self.acc) == self.acc.maxlen:
                 snap.imu_t, snap.imu_window_g = s.host_t, np.array(self.acc)
             snap.seat_t = s.host_t
-            snap.fsr_pressure = s.fsr
-            snap.grip = grip_state(s.touch, s.grip_force)
-            snap.steering_torque_nm = s.steer_nm
+            cal = self.calibration
+            if cal is None:
+                snap.fsr_pressure = s.fsr
+                snap.grip = grip_state(s.touch, s.grip_force)
+                snap.steering_torque_nm = s.steer_nm
+            else:
+                snap.fsr_pressure = cal.fsr_pressure(s.seat_adc)
+                snap.grip = cal.grip(s.touch, s.grip_force)
+                snap.steering_torque_nm = cal.steer_nm(s.steer_adc)
 
     def close(self):
         self._stop = True

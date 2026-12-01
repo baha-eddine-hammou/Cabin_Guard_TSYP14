@@ -60,6 +60,19 @@ def load_key(path: str | None) -> bytes:
     return DEMO_KEY
 
 
+def load_bench_calibration(path: str | None):
+    """The sensor mapping written by calibrate_bench.py, or None (uncalibrated) with a hint."""
+    from cabinguard.calibration import DEFAULT_PATH, BenchCalibration
+    p = Path(path) if path else DEFAULT_PATH
+    if p.exists():
+        print(f"bench calibration: {p}")
+        return BenchCalibration.load(p)
+    if path:
+        raise SystemExit(f"no calibration file at {p}")
+    print("bench calibration: none (run calibrate_bench.py --serial <port> once the sensors are mounted)")
+    return None
+
+
 def make_bus(spec: str, node=None):
     if spec == "node":
         if node is None:
@@ -87,6 +100,7 @@ def main() -> None:
                     help="internal | virtual | node (CAN through the cabin node on --serial) | slcan:COM7@921600 | "
                          "socketcan:can0 | pcan:PCAN_USBBUS1 ...")
     ap.add_argument("--key-file", default=os.environ.get("CABINGUARD_KEY_FILE"))
+    ap.add_argument("--calibration", default=None, help="sensor calibration file (default data/bench_calibration.json)")
     ap.add_argument("--fast", action="store_true", help="do not pace to wall clock (simulation only)")
     ap.add_argument("--attack", choices=ATTACKS, default=None,
                     help="inject this attack on the ECU's bus (forge, replay, tamper, implausible)")
@@ -98,7 +112,7 @@ def main() -> None:
     node = None
     if args.source == "hardware" and args.serial:
         from cabinguard.hardware import SerialSensorNode
-        node = SerialSensorNode(args.serial)
+        node = SerialSensorNode(args.serial, calibration=load_bench_calibration(args.calibration))
     ecu_bus, veh_bus = make_bus(args.can, node)
     ecu = CabinGuardECU(key)
     vehicle = VehicleSide(key) if veh_bus is not None else None

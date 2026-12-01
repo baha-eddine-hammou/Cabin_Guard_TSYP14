@@ -10,6 +10,8 @@
 //   0xA5 0x5A  sensor sample, 24 bytes   node -> host  (unchanged from esp32_sensor_node)
 //   0xA5 0x5C  CAN frame,     15 bytes   both ways     id u16, dlc u8, data[8]
 //   0xA5 0x5E  CAN status,    13 bytes   node -> host  state, tec, rec, tx_ok u16, tx_fail u16, rx u16
+//   0xA5 0x5B  touch report,  12 bytes   node -> host  raw left u16, raw right u16, threshold left u16, right u16
+//   0xA5 0x5D  settings,       8 bytes   host -> node  touch threshold left u16, right u16 (stored on the node)
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -18,8 +20,8 @@
 namespace cglink {
 
 static const uint8_t SYNC = 0xA5;
-static const uint8_t T_SENSOR = 0x5A, T_CAN = 0x5C, T_STATUS = 0x5E;
-static const size_t SENSOR_LEN = 24, CAN_LEN = 15, STATUS_LEN = 13;
+static const uint8_t T_SENSOR = 0x5A, T_CAN = 0x5C, T_STATUS = 0x5E, T_TOUCH = 0x5B, T_SETTINGS = 0x5D;
+static const size_t SENSOR_LEN = 24, CAN_LEN = 15, STATUS_LEN = 13, TOUCH_LEN = 12, SETTINGS_LEN = 8;
 
 inline uint16_t crc16_ccitt(const uint8_t *d, size_t n, uint16_t crc = 0xFFFF) {
   for (size_t i = 0; i < n; i++) {
@@ -56,6 +58,15 @@ struct CanStatus {
   uint16_t tx_ok, tx_fail, rx;
 };
 
+struct TouchReport {
+  uint16_t raw[2];         // touchRead() of the left and right pad: lower = touched
+  uint16_t threshold[2];   // a pad counts as touched below its threshold
+};
+
+struct Settings {
+  uint16_t touch_threshold[2];
+};
+
 inline size_t encode_sensor(const SensorSample &s, uint8_t *f) {
   f[0] = SYNC; f[1] = T_SENSOR;
   put16(f + 2, s.seq);
@@ -88,38 +99,62 @@ inline size_t encode_status(const CanStatus &s, uint8_t *f) {
   return STATUS_LEN;
 }
 
-// Host -> node direction: only CAN frames travel this way. Feed one byte at a time.
+inline size_t encode_touch(const TouchReport &t, uint8_t *f) {
+  f[0] = SYNC; f[1] = T_TOUCH;
+  put16(f + 2, t.raw[0]); put16(f + 4, t.raw[1]);
+  put16(f + 6, t.threshold[0]); put16(f + 8, t.threshold[1]);
+  put16(f + 10, crc16_ccitt(f, 10));
+  return TOUCH_LEN;
+}
+
+inline size_t encode_settings(const Settings &s, uint8_t *f) {
+  f[0] = SYNC; f[1] = T_SETTINGS;
+  put16(f + 2, s.touch_threshold[0]); put16(f + 4, s.touch_threshold[1]);
+  put16(f + 6, crc16_ccitt(f, 6));
+  return SETTINGS_LEN;
+}
+
+// Host -> node direction: CAN frames and settings. Feed one byte at a time.
+enum HostMsg { HOST_NONE = 0, HOST_CAN = 1, HOST_SETTINGS = 2 };
+
 class HostParser {
  public:
   uint32_t crc_errors = 0;
 
-  // Returns true when `b` completes a valid CAN frame, written to `out`.
-  bool feed(uint8_t b, CanFrame &out) {
+  // Returns HOST_CAN or HOST_SETTINGS when `b` completes a valid frame, written to `can` or `settings`.
+  HostMsg feed(uint8_t b, CanFrame &can, Settings &settings) {
     if (n_ == 0) {
       if (b == SYNC) buf_[n_++] = b;
-      return false;
+      return HOST_NONE;
     }
     if (n_ == 1) {
-      if (b == T_CAN) buf_[n_++] = b;
+      if (b == T_CAN) { len_ = CAN_LEN; buf_[n_++] = b; }
+      else if (b == T_SETTINGS) { len_ = SETTINGS_LEN; buf_[n_++] = b; }
       else n_ = (b == SYNC) ? 1 : 0;      // a repeated 0xA5 may start the real frame
-      return false;
+      return HOST_NONE;
     }
     buf_[n_++] = b;
-    if (n_ < CAN_LEN) return false;
+    if (n_ < len_) return HOST_NONE;
     n_ = 0;
-    if (crc16_ccitt(buf_, 13) != get16(buf_ + 13) || buf_[4] > 8) {
+    if (crc16_ccitt(buf_, len_ - 2) != get16(buf_ + len_ - 2)) {
       crc_errors++;
-      return false;
+      return HOST_NONE;
     }
-    out.id = get16(buf_ + 2) & 0x7FF;
-    out.dlc = buf_[4];
-    memcpy(out.data, buf_ + 5, 8);
-    return true;
+    if (buf_[1] == T_SETTINGS) {
+      settings.touch_threshold[0] = get16(buf_ + 2);
+      settings.touch_threshold[1] = get16(buf_ + 4);
+      return HOST_SETTINGS;
+    }
+    if (buf_[4] > 8) { crc_errors++; return HOST_NONE; }
+    can.id = get16(buf_ + 2) & 0x7FF;
+    can.dlc = buf_[4];
+    memcpy(can.data, buf_ + 5, 8);
+    return HOST_CAN;
   }
 
  private:
   uint8_t buf_[CAN_LEN];
-  size_t n_ = 0;
+  size_t n_ = 0, len_ = CAN_LEN;
 };
 
 }  // namespace cglink
