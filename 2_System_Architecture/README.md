@@ -79,7 +79,11 @@ every command, bounds the deceleration and supervises the host's alive signal.
 |---|---|
 | `hardware/README.md` | Phase 2 bench: bill of materials, wiring, bring-up, validation plan |
 | `hardware/esp32_sensor_node/esp32_sensor_node.ino` | ESP32 sensor-node firmware |
-| `hardware/esp32_can_bridge/esp32_can_bridge.ino` | ESP32 + MCP2551 CAN node that acts as a USB-CAN adapter (slcan) for the bench bus |
+| `hardware/cabin_node/` | PlatformIO firmware: sensor node and the edge host's CAN node on one ESP32 (+ MCP2551) |
+| `hardware/can_bridge/` | PlatformIO firmware: ESP32 + MCP2551 as a USB-CAN adapter (slcan) for the gateway |
+| `hardware/lib/` | protocol code shared by the firmware and the simulator (`cg_link`, `slcan_core`) |
+| `hardware/sim/` | Linux simulator that runs the firmware's protocol code as virtual nodes on a virtual CAN bus |
+| `hardware/can_probe/`, `hardware/can_selftest/` | PlatformIO bench tests for one ESP32 + MCP2551 node |
 | `figures/architecture.tex`, `.pdf`, `.png` | the architecture diagram above |
 | `figures/*.svg` | early concept diagrams (CAN/V2X frame structure, wiring, software pipeline); the architecture diagram supersedes them where they differ |
 

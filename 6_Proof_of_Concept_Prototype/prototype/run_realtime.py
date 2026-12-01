@@ -8,10 +8,12 @@
     python run_realtime.py --source hardware --serial /dev/ttyUSB0 --camera 0 \
         --can socketcan:can0 --key-file secrets/secoc.key
 
-    # no USB-CAN adapter: an ESP32 + MCP2551 bridge per node, speaking slcan
-    # (2_System_Architecture/hardware/esp32_can_bridge); on Windows, e.g.
-    python run_realtime.py --source hardware --serial COM5 --camera 1 \
-        --can slcan:COM7@921600 --key-file secrets/secoc.key
+    # two ESP32 + MCP2551: the cabin node reads the sensors and carries the
+    # host's CAN frames on the same USB link (2_System_Architecture/hardware/
+    # cabin_node); the gateway's ESP32 runs hardware/can_bridge (slcan)
+    python run_realtime.py --source hardware --serial COM5 --camera 0 \
+        --can node --key-file secrets/secoc.key
+    python run_gateway.py --can slcan:COM8@921600 --key-file secrets/secoc.key
 
 The loop runs every 100 ms, measures each cycle's compute time against that
 deadline and reports latency percentiles at exit. The ECU goes fail-silent
@@ -53,7 +55,12 @@ def load_key(path: str | None) -> bytes:
     return DEMO_KEY
 
 
-def make_bus(spec: str):
+def make_bus(spec: str, node=None):
+    if spec == "node":
+        if node is None:
+            raise SystemExit("--can node needs the cabin node's port in --serial")
+        from cabinguard.hardware import NodeCanBus
+        return NodeCanBus(node), None
     if spec == "internal":
         b = Bus()
         return b, b
@@ -71,13 +78,19 @@ def main() -> None:
     ap.add_argument("--duration", type=float, default=60.0)
     ap.add_argument("--serial", help="ESP32 sensor node port, e.g. /dev/ttyUSB0 or COM5")
     ap.add_argument("--camera", type=int, default=None, help="OpenCV camera index")
-    ap.add_argument("--can", default="internal", help="internal | virtual | socketcan:can0 | pcan:PCAN_USBBUS1 ...")
+    ap.add_argument("--can", default="internal",
+                    help="internal | virtual | node (CAN through the cabin node on --serial) | slcan:COM7@921600 | "
+                         "socketcan:can0 | pcan:PCAN_USBBUS1 ...")
     ap.add_argument("--key-file", default=os.environ.get("CABINGUARD_KEY_FILE"))
     ap.add_argument("--fast", action="store_true", help="do not pace to wall clock (simulation only)")
     args = ap.parse_args()
 
     key = load_key(args.key_file)
-    ecu_bus, veh_bus = make_bus(args.can)
+    node = None
+    if args.source == "hardware" and args.serial:
+        from cabinguard.hardware import SerialSensorNode
+        node = SerialSensorNode(args.serial)
+    ecu_bus, veh_bus = make_bus(args.can, node)
     ecu = CabinGuardECU(key)
     vehicle = VehicleSide(key) if veh_bus is not None else None
 
@@ -85,9 +98,8 @@ def main() -> None:
         frames = iter(MultimodalSensorSimulator(SCENARIOS[args.scenario], args.duration, seed=1))
         source = None
     else:
-        from cabinguard.hardware import CameraFrontEnd, HardwareSource, SerialSensorNode
-        source = HardwareSource(SerialSensorNode(args.serial) if args.serial else None,
-                                CameraFrontEnd(args.camera) if args.camera is not None else None)
+        from cabinguard.hardware import CameraFrontEnd, HardwareSource
+        source = HardwareSource(node, CameraFrontEnd(args.camera) if args.camera is not None else None)
         time.sleep(2.5)                                  # fill the 2 s IMU window
 
     compute_ms, t0, k = [], clock(), 0
@@ -112,9 +124,12 @@ def main() -> None:
             if k % 10 == 0:
                 state = ecu.controller.state.name if not ecu.failed else "ECU_FAILED"
                 post = d.raw.posteriors if d else {}
+                cs = node.can_status if node is not None and args.can == "node" else None
                 print(f"t={snap.t - (t0 if source else 0):6.1f}  {d.mode if d else '-':26s} "
                       f"P(N/Sy/Sz)={post.get('Normal', 0):.2f}/{post.get('Syncope', 0):.2f}/{post.get('Seizure', 0):.2f}"
-                      f"  {state:18s}" + (f" v={vehicle.speed_ms * 3.6:5.1f} km/h decel={g.decel_mss:+.1f}" if vehicle else ""))
+                      f"  {state:18s}" + (f" v={vehicle.speed_ms * 3.6:5.1f} km/h decel={g.decel_mss:+.1f}" if vehicle else "")
+                      + (f"  CAN {cs['state']} tx_ok={cs['tx_ok']} tx_fail={cs['tx_fail']} rx={cs['rx']} tec={cs['tec']}"
+                         if cs else ""))
             if not args.fast:
                 time.sleep(max(0.0, t0 + k * config.FUSION_DT - clock()))
     except KeyboardInterrupt:

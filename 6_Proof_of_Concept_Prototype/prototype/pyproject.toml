@@ -25,7 +25,7 @@ dependencies = [
 hardware = ["python-can>=4.3", "cantools>=39.0", "pyserial>=3.5", "mediapipe>=0.10.30", "opencv-contrib-python>=4.8"]
 # jury demo: local web dashboard
 demo = ["fastapi>=0.110", "uvicorn>=0.29", "websockets>=12"]
-dev = ["pytest>=8.0", "python-can>=4.3", "cantools>=39.0", "httpx>=0.27"]
+dev = ["pytest>=8.0", "python-can>=4.3", "cantools>=39.0", "httpx>=0.27", "pyserial>=3.5"]
 
 [tool.setuptools.packages.find]
 include = ["cabinguard*"]
