@@ -64,7 +64,8 @@ class DemoRunner:
     def _play_script(self, now: float) -> None:
         if self._script_t0 is None:
             return
-        while self._script_next < len(SCRIPT) and now - self._script_t0 >= SCRIPT[self._script_next][0]:
+        # 1 us tolerance: (t0 + 14.0) - t0 can round to 13.999999999999996 and skip a step
+        while self._script_next < len(SCRIPT) and now - self._script_t0 >= SCRIPT[self._script_next][0] - 1e-6:
             _, name, arg, cue = SCRIPT[self._script_next]
             self.engine.submit(name, arg if name != "event" else self._script_event)
             self.cue = cue
