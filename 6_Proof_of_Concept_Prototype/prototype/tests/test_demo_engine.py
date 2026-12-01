@@ -238,3 +238,29 @@ def test_demo_seizure_ends_and_simulator_default_is_unchanged():
     assert late and all(s.grip == "DISENGAGED" and s.steering_torque_nm < 1.0 for s in late)
     assert max(float(abs(s.imu_window_g - s.imu_window_g.mean(0)).max()) for s in late) < 0.15   # road vibration only
     assert all(s.truth == "Seizure" for s in late)
+
+
+def test_wire_tap_bus_labels_arrivals_by_sender_and_feeds_the_gateway_in_arrival_order():
+    from cabinguard.demo.engine import WireTapBus
+
+    class Wire:                                    # what one node sends, the other receives
+        def __init__(self):
+            self.q = []
+
+        def send(self, arb, data):
+            self.q.append((arb, bytes(data)))
+
+        def drain(self):
+            out, self.q = self.q, []
+            return out
+
+    wire = Wire()
+    wire.send(0x7FF, b"old")                       # on the wire before the session: dropped
+    bus = WireTapBus(tx=wire, rx=wire)
+    bus.send(0x121, b"\x01" * 8)
+    bus.send(0x120, b"\x02" * 8, "ATTACKER")
+    wire.send(0x120, b"\x03" * 8)                  # a frame no one here sent
+    rows = bus.settle(timeout=0.01)
+    assert [s for _, _, s in rows] == ["ECU", "ATTACKER", "BUS (other node)"]
+    assert bus.drain() == [(0x121, b"\x01" * 8), (0x120, b"\x02" * 8), (0x120, b"\x03" * 8)]
+    assert bus.drain() == []

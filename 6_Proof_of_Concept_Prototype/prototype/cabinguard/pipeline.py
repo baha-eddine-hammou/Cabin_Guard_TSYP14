@@ -131,7 +131,8 @@ class CabinGuardECU:
             camera_ok=f.camera_ok, imu_ok=f.imu_ok, fsr_ok=f.seat_ok, grip_ok=f.seat_ok,
             degraded_level=d.degraded_level, deadline_overruns=min(255, self.overruns),
             posterior_entropy=d.shannon_entropy)))
-        bus.send(MRM_CMD_ID, self.tx.frame(cmd))
+        self.last_mrm_frame = self.tx.frame(cmd)          # kept for the bench's replay and tamper attacks
+        bus.send(MRM_CMD_ID, self.last_mrm_frame)
         self.decision = d
         self.last_dyn = dyn
         self.last_compute_ms = (time.perf_counter() - t0) * 1000

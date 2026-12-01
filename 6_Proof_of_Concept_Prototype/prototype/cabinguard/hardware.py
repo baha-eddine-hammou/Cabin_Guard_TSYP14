@@ -170,7 +170,8 @@ class SerialSensorNode:
         self._lock = threading.Lock()
         self._wlock = threading.Lock()
         self._stop = False
-        threading.Thread(target=self._run, daemon=True).start()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
 
     def _run(self):
         while not self._stop:
@@ -212,6 +213,7 @@ class SerialSensorNode:
 
     def close(self):
         self._stop = True
+        self._thread.join(timeout=1.0)       # let the reader finish its read before the port closes
         self.ser.close()
 
 

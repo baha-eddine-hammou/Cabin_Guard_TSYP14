@@ -108,3 +108,60 @@ def test_edge_host_to_gateway_through_two_simulated_esp32_nodes_with_an_attacker
     # ... and it rejected the attacker's forged 0x120 frames (no SecOC key).
     assert gw_out.count("rejected: authentication or freshness") >= 3, gw_out
     assert "phase=0" in status[-1] and "decel=+0.00" in status[-1]   # no forged frame reached the actuators
+
+
+def test_jury_dashboard_on_a_real_bus_with_attacks_crossing_the_wire(tmp_path):
+    """run_jury_demo.py --serial <cabin> --can node --gateway-can slcan:<bridge>, on two simulated ESP32."""
+    pytest.importorskip("serial")
+    pytest.importorskip("can")
+    from cabinguard.demo.engine import DemoEngine
+    from cabinguard.hardware import CanBus, NodeCanBus, SerialSensorNode
+
+    exe = tmp_path / "node_sim"
+    _compile((HW / "sim" / "node_sim.cpp").read_text(), exe)
+    a, b = _free_port(), _free_port()
+    cabin, bridge = tmp_path / "cabin", tmp_path / "bridge"
+    sims = [subprocess.Popen([str(exe), "--mode", m, "--port", str(p), "--peers", str(q), "--duration", "60",
+                              "--link", str(link)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            for m, p, q, link in [("cabin", a, b, cabin), ("bridge", b, a, bridge)]]
+    node = can_rx = None
+    try:
+        for p in sims:
+            assert "ready" in p.stdout.readline()
+        node = SerialSensorNode(str(cabin))
+        can_rx = CanBus("slcan", f"{bridge}@921600", sleep_after_open=0)
+        engine = DemoEngine(node=node, can_tx=NodeCanBus(node), can_rx=can_rx)
+        deadline = time.time() + 5
+        while node.last is None and time.time() < deadline:
+            time.sleep(0.05)
+        recs = []
+
+        def run(cycles):
+            for _ in range(cycles):
+                t = time.perf_counter()
+                recs.append(engine.step(t))
+                time.sleep(max(0.0, 0.1 - (time.perf_counter() - t)))
+
+        run(40)                                    # 4 s of normal driving: >3 s of frames to replay
+        engine.submit("attack", "forge")
+        run(25)
+        engine.submit("attack", "replay")
+        run(25)
+    finally:
+        for dev in (can_rx, node):
+            if dev is not None:
+                dev.close()
+        for p in sims:
+            p.kill()
+
+    rows = [r for rec in recs for r in rec["can"]]
+    assert recs[-1]["provenance"]["bus"].startswith("REAL CAN")
+    assert recs[-1]["bus_status"]["node"]["state"] == "running"
+    assert recs[-1]["provenance"]["channels"]["imu"]["class"] == "LIVE"     # sensors came from the cabin node
+    genuine = [r for r in rows if r["id"] == "0x120" and r["sender"] == "ECU"]
+    assert len(genuine) >= 60 and all(r["verdict"] == "OK" for r in genuine[5:])
+    # forged and replayed frames both fail the MAC: a replay is checked against a newer counter
+    forged = [r["verdict"] for r in rows if r["sender"] == "ATTACKER"]
+    assert len(forged) >= 35 and set(forged) == {"MAC_FAIL"}, forged
+    assert all(rec["vehicle"]["phase"] == 0 and rec["vehicle"]["decel"] == 0 for rec in recs)
+    assert sum(rec["vehicle"]["ecu_fault"] for rec in recs[10:]) == 0          # the wire kept the gateway alive

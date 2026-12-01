@@ -59,7 +59,7 @@ function render(r) {
   lastK = r.k;
   $("clock").textContent = `${r.t.toFixed(1)} s`;
   $("cue").textContent = r.cue || "";
-  renderChips(r.provenance);
+  renderChips(r.provenance, r.bus_status);
   renderStepper(r);
   renderRoad(r);
   renderCabin(r);
@@ -78,14 +78,16 @@ function chip(label, cls, detail) {
   return `<span class="chip ${cls.toLowerCase()}" title="${detail}"><b>${label}</b>${cls}${detail ? ": " + detail : ""}</span>`;
 }
 const CHANNEL_FAULTS = ["blind", "imu_drop", "seat_freeze"];     // shown on the channel chips they overwrite
-function renderChips(p) {
+function renderChips(p, busStatus) {
   const names = { pulse: "Pulse", face: "Face", imu: "Headrest IMU", seat: "Seat+wheel" };
   let h = Object.entries(p.channels).map(([ch, v]) => chip(names[ch], v.class, v.class === "SYNTHETIC" ? "" : v.detail)).join("");
   h += p.injected.filter((x) => !CHANNEL_FAULTS.includes(x)).map((x) => chip("Injected", "INJECTED", x)).join("");
   h += `<span class="chip key"><b>Key</b>${p.key}</span>`;          // a key is not an evidence class
   $("chips").innerHTML = h;
   $("vehTag").textContent = p.vehicle;
-  $("busTag").textContent = `${p.bus}, SecOC profile 1 (24-bit AES-CMAC, 8-bit freshness)`;
+  const node = busStatus && busStatus.node;      // the cabin node's CAN controller, on a real bus
+  $("busTag").textContent = `${p.bus}, SecOC profile 1 (24-bit AES-CMAC, 8-bit freshness)` +
+    (node ? ` · CAN node ${node.state}, sent ${node.tx_ok}, failed ${node.tx_fail}` : "");
   $("commsTag").textContent = p.comms;
   const synth = Object.values(p.channels).every((v) => v.class === "SYNTHETIC");
   $("cabinTag").textContent = synth ? "SYNTHETIC signals" : "mixed: see chips";
