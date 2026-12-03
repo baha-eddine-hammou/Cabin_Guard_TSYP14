@@ -36,6 +36,41 @@ class VehicleDynamicsState:
     ecall_transmitted: bool
     confirmed_etiology: str
 
+class UnresponsiveDriverMonitor:
+    """Stop path that needs no medical evidence (``config.UNRESPONSIVE_S``).
+
+    Detection needs two physical sensors, so a lost sensor can leave an event
+    unconfirmed (with the camera lost, a syncope shows on the seat only). While
+    a sensor is lost and the steering channel still reports, no steering input
+    for ``UNRESPONSIVE_S`` starts the Phase 1 alert with an unknown cause; the
+    driver cancels it as any alert (torque above the override level, or the
+    brake). Only variation counts as input: the torque must span
+    ``UNRESPONSIVE_TORQUE_STEP_NM`` within the last second, which slow steering
+    does and a hand resting on the rim or a constant potentiometer offset does not.
+    """
+
+    WINDOW = 10                     # cycles: the last second of steering torque
+
+    def __init__(self):
+        self.idle_s = 0.0
+        self._torque: list[float] = []
+        self.fired = False
+
+    def update(self, features, degraded_level: int, speed_ms: float) -> bool:
+        active = degraded_level >= 1 and features.seat_ok and speed_ms > config.UNRESPONSIVE_MIN_SPEED_MS
+        if not active:
+            self.idle_s, self._torque, self.fired = 0.0, [], False
+            return False
+        self._torque = (self._torque + [features.steering_torque_nm])[-self.WINDOW:]
+        moved = features.brake_pedal or (max(self._torque) - min(self._torque) >= config.UNRESPONSIVE_TORQUE_STEP_NM)
+        self.idle_s = 0.0 if moved else self.idle_s + config.FUSION_DT
+        if self.idle_s < config.UNRESPONSIVE_S - 1e-9:
+            self.fired = False
+            return False
+        self.fired = True
+        return True
+
+
 class VehicleSafetyController:
     """Deterministic MRM state machine, aligned with the UN R157 transition demand."""
     def __init__(self, initial_speed_kmh: float = config.HIGHWAY_CRUISE_SPEED_KMH):
@@ -66,6 +101,8 @@ class VehicleSafetyController:
                 self.state = MRMState.PHASE_1_PRE_ALERT
                 self.mrm_timer = 0.0
                 self.confirmed_etiology = etiology
+        elif mrm_trigger and self.confirmed_etiology == "Unknown" and etiology not in ("Unknown", "Normal", "None"):
+            self.confirmed_etiology = etiology     # detection names the cause of an unresponsive-driver stop
 
         # Execute State Machine
         if self.state == MRMState.PHASE_1_PRE_ALERT:

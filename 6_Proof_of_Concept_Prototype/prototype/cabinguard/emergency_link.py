@@ -13,8 +13,11 @@ already has it) and no raw physiological signal.
 """
 from __future__ import annotations
 
+import json
 import os
 import struct
+import threading
+import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -34,6 +37,18 @@ FRESHNESS_WINDOW_S = 300
 
 DENM_CAUSE_HUMAN_PROBLEM = 93              # ETSI TS 102 894-2 CauseCodeType
 DENM_SUBCAUSE_UNAVAILABLE = 0
+
+
+# What the emergency centre should bring or do, by the cause in the MEC (shown to the dispatcher).
+EMS_GUIDANCE = {
+    "Syncope": "Cardiac cause suspected: send a unit with a defibrillator (AED); check pulse and breathing first.",
+    "Seizure": "Convulsive seizure suspected: protect the head, airway support, time the seizure; do not restrain.",
+    "Unspecified": "Unresponsive driver, cause unknown: full assessment; bring a defibrillator in case it is cardiac.",
+}
+
+
+def ems_guidance(etiology: str) -> str:
+    return EMS_GUIDANCE.get(etiology, EMS_GUIDANCE["Unspecified"])
 
 
 @dataclass(frozen=True)
@@ -109,8 +124,8 @@ def seal_for_psap(mec_bytes: bytes, psap_public: ec.EllipticCurvePublicKey) -> b
 class PSAPReceiver:
     """Decrypts, verifies and de-duplicates incoming MECs."""
 
-    def __init__(self):
-        self._key = ec.generate_private_key(ec.SECP256R1())
+    def __init__(self, key: ec.EllipticCurvePrivateKey | None = None):
+        self._key = key or ec.generate_private_key(ec.SECP256R1())
         self.trusted: list[ec.EllipticCurvePublicKey] = []
         self._seen: set[tuple[bytes, int, int]] = set()
         self.rejected = {"decrypt": 0, "signature": 0, "stale": 0, "replay": 0}
@@ -161,17 +176,84 @@ class PSAPReceiver:
 
 @dataclass
 class Bearer:
-    """A transmission path. ``up`` and ``loss`` model coverage and packet loss."""
+    """A transmission path. ``up`` and ``loss`` model coverage and packet loss.
+
+    ``link``, when set, is a real transport (``RemotePSAPLink``) used instead of the
+    in-process delivery; it may answer None while a delivery is still in flight.
+    """
     name: str
     up: bool = True
     loss: float = 0.0
     sent: int = 0
+    link: object = None
 
-    def transmit(self, rng, payload: bytes, deliver) -> bool:
-        self.sent += 1
-        if not self.up or rng.random() < self.loss:
+    def transmit(self, rng, payload: bytes, deliver) -> bool | None:
+        if not self.up or (self.link is None and rng.random() < self.loss):
+            self.sent += 1
             return False
-        return deliver(payload)
+        ok = (self.link or deliver)(payload)
+        if ok is not None:
+            self.sent += 1
+        return ok
+
+
+class RemotePSAPLink:
+    """The primary bearer over a real IP network: the sealed MEC is POSTed to the
+    emergency centre (``run_psap.py``) on another device.
+
+    Delivery runs on a background thread, so a slow or dead network never delays
+    the 100 ms safety cycle; the call answers None while a delivery is in flight.
+    The MEC is signed (ECDSA) and encrypted end to end (ECIES), so the transport
+    adds no secrecy of its own; an eCall deployment would add TLS on top.
+    """
+
+    def __init__(self, url: str, timeout_s: float = 2.0):
+        self.url = url.rstrip("/")
+        self.timeout_s = timeout_s
+        self.acks: list[dict] = []
+        self._lock = threading.Lock()
+        self._inflight: bytes | None = None
+        self._results: dict[bytes, bool] = {}
+
+    def _request(self, path: str, data: bytes | None = None, ctype: str = "application/octet-stream") -> bytes:
+        req = urllib.request.Request(self.url + path, data=data, method="POST" if data is not None else "GET",
+                                     headers={"Content-Type": ctype})
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
+            return r.read()
+
+    def fetch_key(self) -> ec.EllipticCurvePublicKey:
+        """The emergency centre's public key (in a deployment: provisioned, not fetched)."""
+        try:
+            return serialization.load_pem_public_key(self._request("/key"))
+        except OSError as e:
+            raise ConnectionError(f"emergency centre not reachable at {self.url} ({e}); start run_psap.py there") from e
+
+    def register(self, signer_public: ec.EllipticCurvePublicKey) -> None:
+        """Make the vehicle's pseudonymous signing key trusted (in a deployment: a PKI certificate)."""
+        pem = signer_public.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        self._request("/register", pem, "application/x-pem-file")
+
+    def __call__(self, payload: bytes) -> bool | None:
+        with self._lock:
+            if payload in self._results:
+                return self._results.pop(payload)
+            if self._inflight is None:
+                self._inflight = payload
+                threading.Thread(target=self._post, args=(payload,), daemon=True).start()
+        return None
+
+    def _post(self, payload: bytes) -> None:
+        ok, ack = False, None
+        try:
+            ack = json.loads(self._request("/mec", payload))
+            ok = bool(ack.get("ok"))
+        except (OSError, ValueError):
+            ok = False                         # no route, refused, timed out or rejected: the notifier retries
+        with self._lock:
+            self._results[payload] = ok
+            self._inflight = None
+            if ok:
+                self.acks.append(ack)
 
 
 @dataclass
@@ -203,8 +285,10 @@ class EmergencyNotifier:
         if not self.queue or t < self._next_try:
             return
         bearer = self.primary if self.attempts < self.max_primary else self.fallback
-        self.attempts += 1
         ok = bearer.transmit(rng, self.queue[0], deliver)
+        if ok is None:
+            return                             # in flight on a real network: ask again next cycle
+        self.attempts += 1
         self.log.append((t, bearer.name, ok))
         if ok:
             self.queue.popleft()

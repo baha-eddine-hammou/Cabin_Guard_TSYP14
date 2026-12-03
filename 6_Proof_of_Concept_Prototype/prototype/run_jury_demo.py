@@ -9,6 +9,9 @@
     # and the gateway's node; F/R/T/I attacks then cross the wire too
     python run_jury_demo.py --camera 0 --serial COM5 --can node --gateway-can slcan:COM8@921600
 
+    # emergency centre on another device (run_psap.py there): the eCall crosses a real network
+    python run_jury_demo.py --psap http://192.168.1.20:8770
+
 Keys in the browser: P scripted 2-minute run, S seizure, Y syncope, F/R/T/I CAN
 attacks (forge, replay, tamper, compromised ECU), B/U/H/C faults (blind
 camera, IMU unplugged, ECU hang, cellular down), Esc reset, L light/dark.
@@ -65,6 +68,8 @@ def main() -> None:
                          "on --serial) or a python-can spec such as slcan:COM7@921600")
     ap.add_argument("--gateway-can", default=None,
                     help="where the gateway reads the real bus, e.g. slcan:COM8@921600 (the gateway's ESP32)")
+    ap.add_argument("--psap", default=None,
+                    help="emergency centre on the network (run_psap.py), e.g. http://192.168.1.20:8770")
     ap.add_argument("--calibration", default=None, help="sensor calibration file (default data/bench_calibration.json)")
     ap.add_argument("--record", action="store_true", help="write every cycle to data/demo_sessions/")
     ap.add_argument("--no-browser", action="store_true")
@@ -111,8 +116,17 @@ def main() -> None:
     record = None
     if args.record:
         record = DATA / "demo_sessions" / time.strftime("%Y%m%d-%H%M%S.jsonl")
-    runner = DemoRunner(DemoEngine(key, camera=camera, node=node, record_path=record,
-                                   can_tx=can_tx, can_rx=can_rx)).start()
+    try:
+        engine = DemoEngine(key, camera=camera, node=node, record_path=record, can_tx=can_tx, can_rx=can_rx,
+                            psap_url=args.psap)
+    except ConnectionError as e:
+        for dev in (can_tx, can_rx, camera, node):
+            if dev is not None:
+                dev.close()
+        raise SystemExit(str(e))
+    if args.psap:
+        print(f"emergency centre: {args.psap} (real network)")
+    runner = DemoRunner(engine).start()
     url = f"http://127.0.0.1:{args.port}/"
     print(f"CabinGuard demo on {url}  (Ctrl+C to stop)")
     timer = None

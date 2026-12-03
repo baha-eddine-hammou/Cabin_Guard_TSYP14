@@ -37,6 +37,7 @@ import numpy as np
 
 from .. import config
 from ..attacks import ATTACKS, REPLAY_AGE, AttackInjector
+from ..emergency_link import ems_guidance
 from ..can_messages import HEALTH_ID, MRM_CMD_ID, TELEMATICS_ID, decode_health, decode_payload, encode_telematics
 from ..feature_extraction import MAX_SENSOR_AGE_S
 from ..pipeline import Bus, CabinGuardECU, VehicleSide
@@ -190,7 +191,8 @@ class DemoEngine:
     """
 
     def __init__(self, key: bytes = DEMO_KEY, camera=None, node=None, seed: int = 1, record_path: Path | None = None,
-                 can_tx=None, can_rx=None):
+                 can_tx=None, can_rx=None, psap_url: str | None = None):
+        self.psap_url = psap_url
         self.key, self.camera, self.node, self.seed = key, camera, node, seed
         self.can_tx, self.can_rx = can_tx, can_rx
         self.physical = can_tx is not None and can_rx is not None
@@ -200,7 +202,8 @@ class DemoEngine:
         self.provenance_static = {
             "vehicle": "SIM point-mass (kinematic lateral model)",
             "bus": "REAL CAN 500 kbit/s between two nodes" if self.physical else "SIM in-process",
-            "comms": "SIM bearers + PSAP",
+            "comms": (f"REAL IP network to the emergency centre at {psap_url} (no SMS modem on the bench)"
+                      if psap_url else "SIM bearers + PSAP"),
             "key": "public demo key" if key == DEMO_KEY else "from file (software key, no HSM)",
             "recording": record_path is not None, "git": _git_commit(),
             "models": {p.name: _sha256(p) for p in sorted((ROOT / "models").glob("*_branch.joblib"))},
@@ -221,7 +224,7 @@ class DemoEngine:
             self.state.modes["imu"] = self.state.modes["seat"] = "live"
         self.bus = WireTapBus(self.can_tx, self.can_rx) if self.physical else TapBus()
         self.ecu = CabinGuardECU(self.key)
-        self.vehicle = VehicleSide(self.key, seed=self.seed)
+        self.vehicle = VehicleSide(self.key, seed=self.seed, psap_url=self.psap_url)
         self.attacks = AttackInjector()
         self.base = SimStream(ScenarioType.NORMAL_DRIVING, self.seed, 0.0, BASE_DURATION_S)
         self.event_stream: SimStream | None = None
@@ -233,6 +236,7 @@ class DemoEngine:
         self._notes: list[str] = []
         self._hang_injected = False       # an ECU failed by the operator stays tagged INJECTED until reset
         self.distance_m = 0.0
+        self._rng = np.random.default_rng(self.seed + 11)
 
     def _apply(self, cmd: Command, now: float) -> None:
         s = self.state
@@ -310,7 +314,8 @@ class DemoEngine:
             # simulator's blinding scenario, unless the seat channel is live).
             snap.optical_snr_db, snap.ear, snap.new_beats = -5.0, 0.05, []
             if s.modes["seat"] == "sim":
-                snap.steering_torque_nm = 2.1
+                # the awake driver keeps steering, as in the simulator's blinding scenario (2.1 +- 0.2 Nm)
+                snap.steering_torque_nm = float(2.1 + self._rng.normal(0.0, 0.2))
         if "imu_drop" in s.faults:
             snap.imu_t, snap.imu_window_g = (snap.imu_t or now) - 1.0, None
         if "seat_freeze" in s.faults:
@@ -417,7 +422,7 @@ class DemoEngine:
             "k": self.k, "t": round(now - self.t0, 2),
             "provenance": self._provenance(),
             "event": {"kind": s.event, "onset_in_s": None if s.event_onset_t is None else round(s.event_onset_t - now, 1),
-                      "truth": truth},
+                      "truth": truth, "staged": s.staged},
             "inputs": {
                 "face": bool(snap.face_detected), "ear": snap.ear, "pitch": snap.pitch_deg,
                 "snr_db": snap.optical_snr_db,
@@ -433,11 +438,15 @@ class DemoEngine:
             "ecu": {"alive": not ecu.failed,
                     "compute_ms": None if ecu.failed else round(getattr(ecu, "last_compute_ms", 0.0), 2),
                     "overruns": ecu.overruns},
+            "unresponsive": {"idle_s": round(ecu.unresponsive.idle_s, 1), "needed_s": config.UNRESPONSIVE_S,
+                             "active": bool(f) and (ecu.decision is not None and ecu.decision.degraded_level >= 1)
+                             and f.seat_ok and veh.speed_ms > config.UNRESPONSIVE_MIN_SPEED_MS},
             "mrm": {"state": ecu.controller.state.name if not ecu.failed else "ECU_FAILED",
                     "timer_s": round(ecu.controller.mrm_timer, 1), "etiology": ecu.controller.confirmed_etiology},
             "vehicle": {"speed_kmh": round(veh.speed_ms * 3.6, 1), "decel": round(g.decel_mss, 2),
                         "lateral_m": round(veh.lateral_m, 2), "distance_m": round(self.distance_m, 1),
                         "hazards": g.hazards, "epb": g.epb, "shoulder": g.shoulder, "phase": g.phase,
+                        "throttle_cut": g.throttle_cut,
                         "ecu_fault": g.ecu_fault, "fail_operational": g.fail_operational,
                         "doors_unlock": bool(getattr(ecu, "last_dyn", None) and ecu.last_dyn.doors_unlocked)},
             "can": rows,
@@ -474,7 +483,7 @@ class DemoEngine:
     def _telematics(self) -> dict:
         veh = self.vehicle
         n = veh.notifier
-        out = {"state": n.state, "attempts": n.attempts,
+        out = {"state": n.state, "attempts": n.attempts, "psap": "remote" if veh.remote is not None else "simulated",
                "bearer_log": [(round(t - (self.t0 or 0), 1), b, ok) for t, b, ok in n.log[-8:]],
                "sealed_hex": veh.sealed_mec.hex().upper() if veh.sealed_mec else None,
                "sealed_len": len(veh.sealed_mec) if veh.sealed_mec else 0,
@@ -482,7 +491,7 @@ class DemoEngine:
                "denm": {"cause": 93, "sub_cause": 0} if veh.denm_sent else None}
         if veh.received_mec:
             m = veh.received_mec[-1]
-            out["mec"] = {"etiology": m.etiology, "confidence": round(m.confidence, 2),
+            out["mec"] = {"etiology": m.etiology, "confidence": round(m.confidence, 2), "guidance": ems_guidance(m.etiology),
                           "latency_ms": m.latency_ms, "sensors_ok": list(m.sensors_ok),
                           "hr_bpm": m.hr_bpm, "seq": m.seq,
                           "not_included": ["identity", "location (in the eCall MSD)", "raw signals or video"]}

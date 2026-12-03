@@ -39,6 +39,22 @@ shoulder from 10 s after the alert, then parking brake and door unlock at
 standstill. The phase sequence follows the transition demand of UN Regulation
 No. 157, with design values of our own.
 
+Two additions for Phase 2:
+
+- **Unresponsive-driver path.** Detection needs two physical sensors, so a lost
+  sensor can leave an event unconfirmed (with the camera lost, a syncope shows
+  on the seat only). While a sensor is lost and the steering channel still
+  reports, a steering torque that does not vary by 0.15 Nm within a second for
+  10 s starts the same alert, with an unknown cause; the driver cancels it as
+  any alert. No medical evidence is needed, so missing data never blocks a
+  needed stop, and with every sensor working detection alone decides
+  (`UnresponsiveDriverMonitor` in `cabinguard/safety_controller.py`).
+- **Cause-specific response.** For a seizure the gateway ignores the
+  accelerator from the alert on, because a convulsing leg can hold it down; the
+  vehicle coasts until braking starts. The emergency centre gets dispatch
+  advice from the cause: a defibrillator for a cardiac syncope, airway support
+  for a seizure (`ems_guidance` in `cabinguard/emergency_link.py`).
+
 ## Hardware
 
 **Built for Phase 1 and the Phase 2 bench:** a laptop as the edge host, an

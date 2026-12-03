@@ -41,6 +41,7 @@ class GatewayState:
     ecu_fault: bool = False
     fail_operational: bool = False
     ecall_requested: bool = False
+    throttle_cut: bool = False     # seizure: accelerator ignored from Phase 1 on (a convulsing leg can hold it)
     log: list = field(default_factory=list)
 
 
@@ -100,6 +101,7 @@ class VehicleGateway:
         s = self.state
         s.phase, s.decel_mss, s.hazards, s.epb = cmd.phase, cmd.decel_mss, cmd.hazards, cmd.epb
         s.shoulder = cmd.shoulder
+        s.throttle_cut = cmd.phase >= 1 and cmd.etiology == "Seizure"
         s.ecall_requested |= cmd.ecall
         s.ecu_fault = False
         return True

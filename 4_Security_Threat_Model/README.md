@@ -67,6 +67,17 @@ are tested to agree bit for bit.
 
 ## Emergency message
 
+On the Phase 2 bench the emergency centre is a separate program
+(`run_psap.py`) on a second laptop or the same PC, and the dashboard sends the
+sealed message over the real network (`run_jury_demo.py --psap http://…:8770`);
+a phone in the same Wi-Fi shows the dispatcher page. Delivery runs on a
+background thread, so a dead network never delays the 100 ms safety cycle; the
+message retries with backoff, has no SMS fallback on the bench (no modem), and
+queues until the link returns. Key distribution is simplified there: the
+vehicle fetches the centre's public key and registers its pseudonymous signing
+key over HTTP, where a deployment would provision the first and certify the
+second through a PKI.
+
 The 76-byte medical extension container (MEC) goes only to the emergency
 centre. It travels beside the eCall, not inside its 140-byte minimum set of
 data (EN 15722), which already carries the location.

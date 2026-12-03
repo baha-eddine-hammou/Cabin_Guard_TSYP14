@@ -78,9 +78,17 @@ The command-line ECU injects the same attacks on its bus with
 
 Keys in the browser: P plays the scripted run (forged frame at 6 s, seizure at
 14 s, stop on the hard shoulder about 45 s after play), S seizure, Y syncope,
-F/R/T/I CAN attacks (forge, replay, tamper, compromised ECU), B/U/H/C faults
-(blinded camera, IMU unplugged, ECU hang, cellular down), Esc reset, L light or
-dark theme.
+M live-mimic mode (S/Y then mark the onset of an actor's mimic and the live
+channels stay live), F/R/T/I CAN attacks (forge, replay, tamper, compromised
+ECU), B/U/H/C faults (blinded camera, IMU unplugged, ECU hang, cellular down),
+Esc reset, L light or dark theme.
+
+Emergency centre on a second device: run `python run_psap.py` there (it prints
+its address), start the dashboard with `--psap http://<that address>:8770`, and
+open the address on a phone in the same Wi-Fi for the dispatcher page.
+Switching that Wi-Fi off shows the retries and the queue; the stop never waits
+for the message. `python experiments/bench_report.py` turns recorded sessions
+into the Phase 2 bench numbers.
 
 Every input carries a chip the engine computes: SYNTHETIC (simulator signals,
 which exercise the software and are not detection performance), LIVE (a device

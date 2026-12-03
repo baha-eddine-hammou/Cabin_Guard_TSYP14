@@ -33,6 +33,17 @@ PHASE_2_START_S = 4.0              # Escalation: 4s (autonomous takeover, hazard
 PHASE_3_START_S = 10.0             # Active MRM: 10s (controlled decel -3.2 m/s^2, lateral lane change)
 DRIVER_OVERRIDE_TORQUE_NM = 4.0    # Manual torque > 4.0 Nm cancels MRM during Phase 1
 
+# Unresponsive-driver path: a stop that needs no medical evidence. Active only while a sensor is
+# lost (degraded level >= 1) and the steering channel still reports, so missing data never blocks
+# a needed stop; it starts the normal Phase 1 alert, which the driver can cancel.
+UNRESPONSIVE_S = 10.0              # no steering input this long starts the driver check
+UNRESPONSIVE_TORQUE_STEP_NM = 0.15 # steering torque spanning this much within 1 s is driver input
+UNRESPONSIVE_MIN_SPEED_MS = 2.0    # only while the vehicle moves
+
+# Cause-specific response: a convulsing leg can hold the accelerator down, so for a seizure the
+# gateway ignores the accelerator from Phase 1 on and the vehicle coasts until braking starts.
+THROTTLE_CUT_COAST_MSS = -0.4      # drag and engine braking with the accelerator ignored
+
 # Telematics & CAN-FD Specifications
 CAN_MRM_MSG_ID = 0x120             # CAN-FD Arb ID for CabinGuard MRM Command
 CAN_STATUS_MSG_ID = 0x121          # CAN-FD Arb ID for Sensor Telemetry Stream
