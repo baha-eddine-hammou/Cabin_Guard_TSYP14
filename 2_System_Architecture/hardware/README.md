@@ -96,6 +96,10 @@ the RXD divider is not. At 3.3 V the MCP2551 keeps its bus driver off.
 - `can_probe/` checks a node without any resistor: with the RXD wire unplugged
   it reads CANL (0 to 2.5 V) on GPIO34 while pulsing TXD, which tells a missing
   TX wire, an unpowered transceiver and a working one apart.
+- `check_can_bus.py` (in the prototype folder) checks two flashed nodes
+  together: 20 test frames each way through the cabin node and the bridge,
+  the cabin node's error counters, and the likely faulty wire when frames
+  do not cross. `--single-wire` for the `bench_single_wire/` builds.
 - `can_selftest/` checks a complete node alone (divider and 120 Ω fitted): the
   receiver's idle level, a raw TX → bus → RX loopback, then `0x120` frames in
   the controller's no-acknowledge mode read back through the transceiver. Every
@@ -113,6 +117,38 @@ the RXD divider is not. At 3.3 V the MCP2551 keeps its bus driver off.
    `python calibrate_bench.py --serial COM5 --check`.
 5. Gateway side: `python run_gateway.py --can slcan:COM8@921600 --key-file secrets/secoc.key`
 6. Edge host: `python run_realtime.py --source hardware --serial COM5 --camera 0 --can node --key-file secrets/secoc.key`
+
+### Before the transceivers arrive: two ESP32 on one wire
+
+The two TWAI controllers can share one wire with no MCP2551 and no resistor.
+The `bench_single_wire/` builds (same source, built with `CG_SINGLE_WIRE`,
+`lib/can_wire/can_wire.h`) switch GPIO25 to open-drain with the internal
+pull-up and read the bus back from the same pin: a node can only pull the wire
+low (dominant), never drive it high, so two nodes cannot short each other, and
+the wire-AND gives arbitration and the acknowledge slot as a real bus does. The
+internal pull-up is weak (about 45 kΩ), so the bit rate is fixed at 125 kbit/s.
+This is a bench stand-in for the physical layer only: no differential pair, no
+noise immunity, a few tens of centimetres of wire at most. The frames, SecOC,
+acknowledgements, error counters and attacks are the same as on the
+transceiver bus.
+
+| Wire | From | To |
+|---|---|---|
+| bus | ESP32 #1 GPIO25 (S row) | ESP32 #2 GPIO25 (S row) |
+| ground | ESP32 #1 GND | ESP32 #2 GND |
+
+Nothing else is connected to GPIO25 or GPIO26 (unplug the MCP2551). Flash
+`bench_single_wire/cabin_node` to ESP32 #1 and `bench_single_wire/can_bridge`
+to ESP32 #2; flash the transceiver builds back before rewiring the MCP2551.
+Then, with both boards on USB:
+
+1. `python check_can_bus.py --serial COM5 --gateway-can slcan:COM8@921600 --single-wire`
+   sends 20 frames each way and prints `PASS`, or the wire to check.
+2. `python run_jury_demo.py --serial COM5 --can node --gateway-can slcan:COM8@921600 --single-wire --sim-sensors`
+   runs the dashboard on the real wire; `--sim-sensors` keeps the seat and
+   headrest channels on simulation while no sensor is wired, and the bus
+   label reads "REAL CAN 125 kbit/s between two nodes, one shared wire (no
+   transceivers)".
 
 ### Calibration
 

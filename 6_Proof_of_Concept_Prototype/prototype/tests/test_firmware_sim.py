@@ -217,3 +217,56 @@ def test_calibration_script_and_touch_thresholds_stored_on_the_simulated_cabin_n
             node.close()
     finally:
         sim.kill()
+
+
+def _two_nodes(tmp_path, joined: bool):
+    exe = tmp_path / "node_sim"
+    _compile((HW / "sim" / "node_sim.cpp").read_text(), exe)
+    a, b = _free_port(), _free_port()
+    peer_a, peer_b = (b, a) if joined else (_free_port(), _free_port())     # not joined: each talks to nobody
+    cabin, bridge = tmp_path / "cabin", tmp_path / "bridge"
+    sims = [subprocess.Popen([str(exe), "--mode", m, "--port", str(p), "--peers", str(q), "--duration", "40",
+                              "--link", str(link)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            for m, p, q, link in [("cabin", a, peer_a, cabin), ("bridge", b, peer_b, bridge)]]
+    for p in sims:
+        assert "ready" in p.stdout.readline()
+    return sims, cabin, bridge
+
+
+@pytest.mark.parametrize("joined", [True, False])
+def test_bus_check_passes_on_a_working_bus_and_names_the_wiring_on_a_dead_one(tmp_path, joined):
+    pytest.importorskip("serial")
+    pytest.importorskip("can")
+    from check_can_bus import N, check, verdict
+    from cabinguard.demo.engine import DemoEngine
+    from cabinguard.hardware import CanBus, NodeCanBus, SerialSensorNode
+
+    sims, cabin, bridge = _two_nodes(tmp_path, joined)
+    node = can_rx = None
+    try:
+        node = SerialSensorNode(str(cabin))
+        can_rx = CanBus("slcan", f"{bridge}@921600", bitrate=125000, sleep_after_open=0)
+        deadline = time.time() + 5
+        while node.last is None and time.time() < deadline:
+            time.sleep(0.05)
+        r = check(node, can_rx)
+        ok, lines = verdict(r, single_wire=True)
+        if joined:      # the dashboard as run before the sensors are wired: CAN real, sensor channels SIM
+            engine = DemoEngine(node=node, can_tx=NodeCanBus(node), can_rx=can_rx, live_sensors=False,
+                                bus_label="REAL CAN 125 kbit/s between two nodes, one shared wire (no transceivers)")
+            recs = [engine.step(100.0 + 0.1 * k) for k in range(15)]
+    finally:
+        for dev in (can_rx, node):
+            if dev is not None:
+                dev.close()
+        for p in sims:
+            p.kill()
+    if joined:
+        assert ok and r["cabin_to_bridge"] == r["bridge_to_cabin"] == N and lines[-1].startswith("PASS")
+        ch = recs[-1]["provenance"]["channels"]
+        assert ch["imu"]["class"] == ch["seat"]["class"] == "SYNTHETIC"
+        assert "one shared wire" in recs[-1]["provenance"]["bus"]
+        assert any(row["sender"] == "ECU" and row["verdict"] == "OK" for rec in recs for row in rec["can"])
+    else:
+        assert not ok and r["cabin_to_bridge"] == r["bridge_to_cabin"] == 0
+        assert any("GPIO25" in line for line in lines) and any("GND" in line for line in lines)

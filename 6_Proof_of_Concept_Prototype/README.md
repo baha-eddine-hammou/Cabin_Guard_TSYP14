@@ -32,6 +32,7 @@ prototype/
   run_realtime.py        10 Hz real-time ECU loop (simulated or hardware sensors, CAN)
   run_gateway.py         actuator-side gateway for the CAN bench
   run_jury_demo.py       the jury dashboard
+  check_can_bus.py       test frames both ways between the two ESP32 CAN nodes
   carla_bridge.py        CARLA co-simulation bridge, for Phase 2
   cabinguard_mrm.dbc     CAN database, bit-exact with cabinguard/can_messages.py
 ```
@@ -62,6 +63,8 @@ python run_jury_demo.py --camera 0                  # live face channel from the
 python run_jury_demo.py --camera 1 --serial COM5    # USB webcam and the ESP32 sensor node
 python run_jury_demo.py --record                    # also writes every cycle to data/demo_sessions/*.jsonl
 python run_jury_demo.py --camera 0 --serial COM5 --can node --gateway-can slcan:COM8@921600   # real CAN bus
+python run_jury_demo.py --serial COM5 --can node --gateway-can slcan:COM8@921600 --single-wire --sim-sensors
+                                                    # two ESP32 on one wire, no transceivers or sensors yet
 ```
 
 With `--can` and `--gateway-can` the ECU's frames and the F/R/T/I attacks leave

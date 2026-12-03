@@ -8,12 +8,12 @@
 //
 // Wiring: MCP2551 TXD (pin 1) <- GPIO25; RXD (pin 4) -> 1 kOhm -> GPIO26 -> 2 kOhm -> GND;
 //         Rs (pin 8) -> GND; VDD (pin 3) -> 5V; VSS (pin 2) -> GND; CANH/CANL to the bus.
+// No transceivers yet: build bench_single_wire/can_bridge instead (lib/can_wire/can_wire.h).
 
 #include <Arduino.h>
 #include "driver/twai.h"
+#include "can_wire.h"
 #include "slcan_core.h"
-
-static const gpio_num_t PIN_CAN_TX = GPIO_NUM_25, PIN_CAN_RX = GPIO_NUM_26;
 
 #define USE_TIMING(cfg) do { twai_timing_config_t t_ = cfg; *t = t_; } while (0)
 
@@ -32,15 +32,16 @@ struct TwaiPort : slcan::Port {
   bool running = false;
 
   bool open(bool listen_only, char bitrate_code) override {
-    twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(PIN_CAN_TX, PIN_CAN_RX,
+    twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(canwire::PIN_TX, canwire::PIN_RX,
         listen_only ? TWAI_MODE_LISTEN_ONLY : TWAI_MODE_NORMAL);
     g.rx_queue_len = 64;
     g.tx_queue_len = 16;
     g.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED;
     twai_timing_config_t t;
-    timing_for(bitrate_code, &t);
+    timing_for(canwire::bitrate_code(bitrate_code), &t);
     twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
     if (twai_driver_install(&g, &t, &f) != ESP_OK) return false;
+    canwire::attach_pins();
     if (twai_start() != ESP_OK) { twai_driver_uninstall(); return false; }
     running = true;
     return true;

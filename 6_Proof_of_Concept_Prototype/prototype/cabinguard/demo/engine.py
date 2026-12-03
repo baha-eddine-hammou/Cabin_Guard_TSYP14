@@ -191,8 +191,10 @@ class DemoEngine:
     """
 
     def __init__(self, key: bytes = DEMO_KEY, camera=None, node=None, seed: int = 1, record_path: Path | None = None,
-                 can_tx=None, can_rx=None, psap_url: str | None = None):
+                 can_tx=None, can_rx=None, psap_url: str | None = None, live_sensors: bool = True,
+                 bus_label: str = "REAL CAN 500 kbit/s between two nodes"):
         self.psap_url = psap_url
+        self.live_sensors = live_sensors          # False: the node carries the CAN frames only, sensors stay SIM
         self.key, self.camera, self.node, self.seed = key, camera, node, seed
         self.can_tx, self.can_rx = can_tx, can_rx
         self.physical = can_tx is not None and can_rx is not None
@@ -201,7 +203,7 @@ class DemoEngine:
         self._rec = None
         self.provenance_static = {
             "vehicle": "SIM point-mass (kinematic lateral model)",
-            "bus": "REAL CAN 500 kbit/s between two nodes" if self.physical else "SIM in-process",
+            "bus": bus_label if self.physical else "SIM in-process",
             "comms": (f"REAL IP network to the emergency centre at {psap_url} (no SMS modem on the bench)"
                       if psap_url else "SIM bearers + PSAP"),
             "key": "public demo key" if key == DEMO_KEY else "from file (software key, no HSM)",
@@ -220,7 +222,7 @@ class DemoEngine:
         self.state = DemoState()
         if self.camera is not None:
             self.state.modes["face"] = "live"         # rPPG on a webcam is not reliable enough: pulse stays sim
-        if self.node is not None:
+        if self.node is not None and self.live_sensors:
             self.state.modes["imu"] = self.state.modes["seat"] = "live"
         self.bus = WireTapBus(self.can_tx, self.can_rx) if self.physical else TapBus()
         self.ecu = CabinGuardECU(self.key)
