@@ -18,6 +18,7 @@ const hist = Object.fromEntries(STRIPS.map(([k]) => [k, []]));
 let rejects = [];
 let logs = [];
 let lastK = 0;
+let staged = false;          // live mimic mode: S/Y mark the onset of an actor's mimic, the live channels stay live
 let overrideUntil = -1;
 let sock = null;
 
@@ -30,6 +31,7 @@ function connect() {
 }
 function send(cmd, arg) { if (sock && sock.readyState === 1) sock.send(JSON.stringify({ cmd, arg })); }
 
+document.getElementById("stagedBtn").addEventListener("click", () => send("staged", staged ? "off" : "on"));
 document.querySelectorAll("button[data-cmd]").forEach((b) =>
   b.addEventListener("click", () => send(b.dataset.cmd, b.dataset.arg)));
 const KEYS = { s: ["event", "seizure"], y: ["event", "syncope"], f: ["attack", "forge"], r: ["attack", "replay"],
@@ -39,6 +41,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;     // Ctrl+R reloads the page, it is not a replay
   if (e.key === "Escape") return send("reset");
   if (e.key.toLowerCase() === "l") return toggleTheme();
+  if (e.key.toLowerCase() === "m") return send("staged", staged ? "off" : "on");
   const k = KEYS[e.key.toLowerCase()];
   if (k) send(...k);
 });
@@ -58,6 +61,9 @@ function render(r) {
   if (r.k < lastK) { rejects = []; logs = []; overrideUntil = -1; STRIPS.forEach(([k]) => (hist[k] = [])); }   // engine was reset
   lastK = r.k;
   $("clock").textContent = `${r.t.toFixed(1)} s`;
+  staged = !!(r.event && r.event.staged);
+  $("stagedBtn").textContent = staged ? "Live mimic: ON (M)" : "Live mimic: off (M)";
+  $("stagedBtn").classList.toggle("on", staged);
   $("cue").textContent = r.cue || "";
   renderChips(r.provenance, r.bus_status);
   renderStepper(r);
@@ -150,6 +156,7 @@ function renderRoad(r) {
   if (v.hazards) hud += `<div><span class="telltale warn">⚠ hazards</span></div>`;
   if (v.shoulder) hud += `<div><span class="telltale warn">↴ to shoulder</span></div>`;
   if (v.epb) hud += `<div><span class="telltale warn">(P) parking brake</span></div>`;
+  if (v.throttle_cut) hud += `<div><span class="telltale warn">⊘ throttle cut: seizure, accelerator ignored</span></div>`;
   if (v.doors_unlock) hud += `<div><span class="telltale warn">doors unlocked</span></div>`;
   if (v.ecu_fault) hud += `<div><span class="telltale crit">✕ ECU fault</span></div>`;
   if (v.ecu_fault && !v.fail_operational && v.phase < 2) hud += `<div class="row">driver in control: warning only</div>`;
@@ -259,6 +266,9 @@ function renderDecision(r) {
   const agree = d.corroborating_by_class[cls] || [];
   $("corro").innerHTML = `Physical sensors agreeing on ${cls}: <span class="ok">${agree.length ? agree.join(", ") : "none"}</span> (${agree.length} of 3; a manoeuvre needs 2)`;
   let al = "";
+  const u = r.unresponsive;
+  if (u && u.active && u.idle_s > 0)
+    al += `<div class="alert">A sensor is lost: driver check active. No steering input for ${u.idle_s.toFixed(1)} of ${u.needed_s} s; then the alert starts, without medical evidence.</div>`;
   if (d.spoof) al += `<div class="alert">Spoofing interlock: camera says unconscious, seat and wheel show an active driver. Camera distrusted for ${d.distrust_s} s.</div>`;
   if (d.override_suppressed) overrideUntil = r.t + OVERRIDE_HOLD_S;
   if (r.t < overrideUntil) al += `<div class="alert info">Steering torque coincides with clonic motion: it cannot cancel the alert.</div>`;
@@ -328,9 +338,11 @@ function renderEcall(r) {
   if (tm.mec) {
     const m = tm.mec;
     h += `<div class="subhead">Received, decrypted, ECDSA signature and freshness verified</div><dl>
-      <dt>Etiology</dt><dd>${m.etiology}</dd><dt>Confidence</dt><dd>${m.confidence.toFixed(2)}</dd>
+      <dt>Etiology</dt><dd>${m.etiology}</dd><dt>Dispatch</dt><dd>${m.guidance}</dd>
+      <dt>Confidence</dt><dd>${m.confidence.toFixed(2)}</dd>
       <dt>Heart rate</dt><dd>${m.hr_bpm == null ? "–" : m.hr_bpm.toFixed(0) + " bpm"}</dd>
-      <dt>Sensors OK</dt><dd>${m.sensors_ok.join(", ")}</dd><dt>Not included</dt><dd>${m.not_included.join("; ")}</dd></dl>`;
+      <dt>Sensors OK</dt><dd>${m.sensors_ok.join(", ")}</dd><dt>Not included</dt><dd>${m.not_included.join("; ")}</dd></dl>` +
+      (tm.psap === "remote" ? `<div class="muted">Acknowledged by the emergency centre over the network (see its own screen).</div>` : "");
   }
   h += tm.denm
     ? `<div class="subhead">V2X DENM to nearby vehicles: cause ${tm.denm.cause} (human problem), sub-cause ${tm.denm.sub_cause} (unavailable): the diagnosis is never broadcast</div>`

@@ -12,7 +12,7 @@ results exercise the software; they are not detection performance.
 | Motion branch, patients held out | 42 of 52 convulsive seizures detected (36 patients); alone 9.7 alarms per hour of driving at the hip, 6.8 at the wrist | public datasets: SeizeIT2, UEA Epilepsy, PhysioNet walk-climb-drive, UCI MHEALTH | `results/motion_real.json` |
 | Fused detector, all four branches | 0 false manoeuvres in 22.2 h of real driving (95 % upper bound 0.14 per hour); syncope 79/80, clinical-motion seizure 8/10; median latency 12.0 s and 22.2 s; in 1 of the 80 syncope episodes it also started a manoeuvre in the 30 s of the patient's rhythm before the arrhythmia onset (`pre_onset_false` in the file) | composite episodes: real cardiac and motion branches, modelled eye, head and seat channels (so optimistic) | `results/fusion_metrics.json` |
 | Cardiac branch alone, uncapped | 3.92 false starts per hour, syncope 47/80 | as above | `results/fusion_metrics.json` |
-| Camera lost / IMU lost | syncope 0/80 by design / clinical seizure 10/10 | as above | `results/fusion_metrics.json` |
+| Camera lost / IMU lost | syncope 0/80 by design / clinical seizure 10/10 (the detector alone; since Phase 2 the controller's unresponsive-driver path covers the camera-lost syncope, see `2_System_Architecture`) | as above | `results/fusion_metrics.json` |
 | Smoothing window W | chosen per fold on the other folds; all five folds chose 2 s, so the held-out results equal the table above | as above | `results/fusion_metrics.json` (`w_selection`) |
 | Fault and attack matrix | 140 of 140 runs reached the required outcome (14 cases, 10 seeds) | synthetic sensors through the full software pipeline | `results/fault_matrix.json` |
 | Cycle time | median 5.8 ms, 99th percentile 11.0 ms, worst 81 ms, against a 100 ms deadline | synthetic run; the current file predates the host record, so re-run it on the target PC | `results/fault_matrix.json` |
@@ -54,8 +54,26 @@ python experiments/realdata/train_motion_real.py                 # motion branch
 python experiments/realdata/evaluate_fusion.py                   # fused detector, nested choice of W
 python experiments/fault_matrix.py --seeds 10                    # synthetic, ~5 min
 python experiments/export_paper_numbers.py                       # refresh the paper's numbers
+python experiments/bench_report.py                               # Phase 2 bench numbers from recorded dashboard sessions
 python run_jury_demo.py --record && python experiments/demo_timing.py   # cycle time on this machine, with the dashboard
 ```
+
+## Phase 2 bench numbers
+
+`experiments/bench_report.py` turns the sessions recorded with
+`run_jury_demo.py --record` into `results/bench_report.json`: per event the
+time from onset to alert, take-over and standstill and the confirmed cause;
+false alerts and stops per hour of normal sitting; the attack frames on the bus
+and how the gateway answered; the emergency message's delivery time and
+bearer; and the ECU cycle time. Every cycle is classed LIVE (face, headrest and
+seat from devices), SYNTHETIC or MIXED, and the classes are never pooled: only
+LIVE rows are bench measurements. For a live mimic, switch live-mimic mode on
+(M) and press S or Y when the actor starts: the key marks the onset and the
+channels stay live.
+
+The controller changed in Phase 2 (unresponsive-driver path, throttle cut), so
+`fault_matrix.py` must be re-run on the target PC before its numbers are quoted
+again.
 
 ## Datasets
 
