@@ -20,11 +20,13 @@
 //   MCP2551 (5 V): TXD (pin 1) <- GPIO25, RXD (pin 4) -> 1 kOhm -> GPIO26 -> 2 kOhm -> GND,
 //                  Rs (pin 8) -> GND, VDD (pin 3) -> 5V, VSS (pin 2) -> GND,
 //                  CANH/CANL to the bus, 120 Ohm at each end
+//   No transceivers yet: build bench_single_wire/cabin_node instead (lib/can_wire/can_wire.h)
 
 #include <Arduino.h>
 #include <Preferences.h>
 #include <Wire.h>
 #include "driver/twai.h"
+#include "can_wire.h"
 #include "cg_link.h"
 
 static const uint8_t MPU_ADDR = 0x68;
@@ -32,7 +34,6 @@ static const uint32_t PERIOD_US = 10000;      // 100 Hz
 static const int PIN_SEAT = 34, PIN_RIM = 35, PIN_STEER = 32;
 static const int PIN_TOUCH_L = 4, PIN_TOUCH_R = 15;
 static const uint16_t TOUCH_THRESHOLD_DEFAULT = 30;   // lower reading = touched; calibrate_bench.py sets it
-static const gpio_num_t PIN_CAN_TX = GPIO_NUM_25, PIN_CAN_RX = GPIO_NUM_26;
 
 static uint16_t seq = 0;
 static uint32_t next_us = 0, next_status_ms = 0, next_touch_ms = 0;
@@ -66,13 +67,18 @@ static bool mpu_read(int16_t a[3]) {
 }
 
 static bool can_start() {
-  twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(PIN_CAN_TX, PIN_CAN_RX, TWAI_MODE_NORMAL);
+  twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(canwire::PIN_TX, canwire::PIN_RX, TWAI_MODE_NORMAL);
   g.rx_queue_len = 32;
   g.tx_queue_len = 16;
   g.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED;
+#ifdef CG_SINGLE_WIRE
+  twai_timing_config_t t = TWAI_TIMING_CONFIG_125KBITS();
+#else
   twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
+#endif
   twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
   if (twai_driver_install(&g, &t, &f) != ESP_OK) return false;
+  canwire::attach_pins();
   if (twai_start() != ESP_OK) { twai_driver_uninstall(); return false; }
   return true;
 }

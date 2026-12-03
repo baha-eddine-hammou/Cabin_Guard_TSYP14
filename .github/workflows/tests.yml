@@ -34,6 +34,6 @@ jobs:
         run: pip install platformio
       - name: Compile the ESP32 firmware
         run: |
-          for p in cabin_node can_bridge can_selftest can_probe; do
+          for p in cabin_node can_bridge can_selftest can_probe bench_single_wire/cabin_node bench_single_wire/can_bridge; do
             pio run -d 2_System_Architecture/hardware/$p
           done

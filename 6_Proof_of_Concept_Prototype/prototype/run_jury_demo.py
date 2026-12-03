@@ -9,6 +9,10 @@
     # and the gateway's node; F/R/T/I attacks then cross the wire too
     python run_jury_demo.py --camera 0 --serial COM5 --can node --gateway-can slcan:COM8@921600
 
+    # the same before the transceivers arrive: one wire between the two ESP32s' GPIO25
+    # (firmware from hardware/bench_single_wire/), no sensors wired yet
+    python run_jury_demo.py --serial COM5 --can node --gateway-can slcan:COM8@921600 --single-wire --sim-sensors
+
     # emergency centre on another device (run_psap.py there): the eCall crosses a real network
     python run_jury_demo.py --psap http://192.168.1.20:8770
 
@@ -68,6 +72,12 @@ def main() -> None:
                          "on --serial) or a python-can spec such as slcan:COM7@921600")
     ap.add_argument("--gateway-can", default=None,
                     help="where the gateway reads the real bus, e.g. slcan:COM8@921600 (the gateway's ESP32)")
+    ap.add_argument("--single-wire", action="store_true",
+                    help="the two ESP32s share one wire instead of MCP2551 transceivers (bench_single_wire firmware, "
+                         "125 kbit/s)")
+    ap.add_argument("--sim-sensors", action="store_true",
+                    help="the cabin node on --serial carries CAN frames only: the seat and IMU channels stay SIM "
+                         "(no sensors wired yet)")
     ap.add_argument("--psap", default=None,
                     help="emergency centre on the network (run_psap.py), e.g. http://192.168.1.20:8770")
     ap.add_argument("--calibration", default=None, help="sensor calibration file (default data/bench_calibration.json)")
@@ -103,22 +113,25 @@ def main() -> None:
         if not (args.can and args.gateway_can):
             raise SystemExit("a real bus needs both ends: --can (the ECU's node) and --gateway-can (the gateway's node)")
         from cabinguard.hardware import CanBus, NodeCanBus
+        bitrate = 125000 if args.single_wire else 500000
         if args.can == "node":
             if node is None:
                 raise SystemExit("--can node sends through the cabin node: give its port with --serial")
             can_tx = NodeCanBus(node)
         else:
             iface, _, chan = args.can.partition(":")
-            can_tx = CanBus(iface, chan)
+            can_tx = CanBus(iface, chan, bitrate=bitrate)
         iface, _, chan = args.gateway_can.partition(":")
-        can_rx = CanBus(iface, chan)
+        can_rx = CanBus(iface, chan, bitrate=bitrate)
         print(f"real CAN bus: ECU frames out through {args.can}, gateway reads {args.gateway_can}")
     record = None
     if args.record:
         record = DATA / "demo_sessions" / time.strftime("%Y%m%d-%H%M%S.jsonl")
     try:
         engine = DemoEngine(key, camera=camera, node=node, record_path=record, can_tx=can_tx, can_rx=can_rx,
-                            psap_url=args.psap)
+                            psap_url=args.psap, live_sensors=not args.sim_sensors,
+                            bus_label=(f"REAL CAN {bitrate // 1000} kbit/s between two nodes"
+                                       + (", one shared wire (no transceivers)" if args.single_wire else "")))
     except ConnectionError as e:
         for dev in (can_tx, can_rx, camera, node):
             if dev is not None:
