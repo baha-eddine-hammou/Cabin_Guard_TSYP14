@@ -33,11 +33,15 @@ Defined bit for bit in `cabinguard_mrm.dbc` (in the prototype folder) and
 
 ## Minimum-risk manoeuvre
 
-Alert with chime and haptic pulse (3 s, the driver can cancel), escalation with
-hazards and the emergency call, braking at 3.2 m/s² with a move to the hard
-shoulder from 10 s after the alert, then parking brake and door unlock at
-standstill. The phase sequence follows the transition demand of UN Regulation
-No. 157, with design values of our own.
+Alert with chime and haptic pulse (3 s, the driver can cancel), then
+escalation: hazards and the emergency call at once, gentle braking in the lane
+at 1 m/s² from 4 s, braking at 3.2 m/s² with a move to the hard shoulder from
+5 s after the alert, then parking brake and door unlock at standstill. The
+phase order (alert, hazards, braking, standstill) follows the minimum risk
+manoeuvre of UN Regulation No. 157; the timing is our own and shorter than its
+transition demand, which gives a healthy driver time to take back control,
+whereas here the driver is already judged incapacitated. The gateway holds a
+standstill command as braking until it measures the stop.
 
 Two additions for Phase 2:
 

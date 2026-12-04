@@ -82,7 +82,10 @@ def test_processing_failure(clf):
     r = run_scenario(MultimodalSensorSimulator(T.NORMAL_DRIVING, 20, 1), classifier=clf, ecu_hang_at=8.0)
     g = r.vehicle.gateway.state
     assert g.ecu_fault and not g.fail_operational and r.records[-1].speed_kmh > 99
-    r = run_scenario(MultimodalSensorSimulator(T.CARDIAC_SYNCOPE, 70, 1), classifier=clf, ecu_hang_at=34.0)
+    # the host hangs 2 s into the braking: the gateway completes the stop alone
+    r = run_scenario(MultimodalSensorSimulator(T.CARDIAC_SYNCOPE, 70, 1), classifier=clf)
+    t3 = next(x.t for x in r.records if x.mrm_state == "PHASE_3_ACTIVE_MRM")
+    r = run_scenario(MultimodalSensorSimulator(T.CARDIAC_SYNCOPE, 70, 1), classifier=clf, ecu_hang_at=t3 + 2.0)
     assert r.vehicle.gateway.state.fail_operational and r.records[-1].speed_kmh == 0
 
 

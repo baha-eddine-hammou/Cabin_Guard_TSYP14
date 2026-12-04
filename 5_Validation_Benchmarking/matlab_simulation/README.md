@@ -115,8 +115,8 @@ Two sets of timings (option `profile`):
 | | design values (default) | `profile = 'github'` (Python system) |
 |---|---|---|
 | detector delay | 1.0 s, plus a 3 s evidence ramp and verification | 9.0 s syncope, 9.5 s seizure, so the alert comes 12.0 or 12.5 s after onset (the median latency in `fusion_metrics.json`, not a result of this model) |
-| alert to hazards | 2 s | 4 s |
-| alert to braking (take-over) | 4 s | 10 s |
+| alert to hazards | 2 s | 3 s |
+| alert to braking (take-over) | 4 s | 5 s (the Python system also brakes at −1 m/s² from 4 s; not modelled here) |
 | minimum-risk deceleration | −3 m/s² | −3.2 m/s² |
 | speed and run length | scene value (25.8 m/s), 40 s | 100 km/h, 45 s |
 
@@ -126,7 +126,9 @@ Five tests run in the full Simulink model with the detailed plant
 (`cg_auto_suite('github')`): highway scene 1, 100 km/h, 45 s, incapacitation
 at 2 s, and the Python system's timings. When everything works the timeline is
 alert at 14 s, hazards and eCall at 18 s, take-over at 24 s and standstill at
-about 33 s. The raw numbers, one chain figure (`suiteNN_chain.png`) and one
+about 33 s. These results were produced with the earlier Python timing (hazards
+4 s and braking 10 s after the alert); the profile now holds 3 s and 5 s, and
+the suite must be re-run in MATLAB to update them. The raw numbers, one chain figure (`suiteNN_chain.png`) and one
 vehicle figure (`auto_suiteNN.png`) per test, and the overview are in
 [`results_final/suite_github/`](results_final/suite_github).
 

@@ -24,7 +24,7 @@ SCRIPT = (
 # Once the event is running, the cue follows the manoeuvre phase the ECU reports.
 PHASE_CUES = {
     "PHASE_1_PRE_ALERT": "Two physical sensors agree: chime and haptic pre-alert, the driver can still cancel",
-    "PHASE_2_ESCALATION": "No response: hazards on, sealed eCall goes to the emergency centre",
+    "PHASE_2_ESCALATION": "No response: hazards on, then gentle braking in the lane; sealed eCall to the emergency centre",
     "PHASE_3_ACTIVE_MRM": "Minimum-risk manoeuvre: braking at 3.2 m/s\u00B2 and steering to the hard shoulder",
     "PHASE_4_STANDSTILL": "Stopped on the shoulder: parking brake, doors unlocked, DENM to nearby vehicles",
 }

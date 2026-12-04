@@ -129,7 +129,8 @@ class VehicleSafetyController:
             self.acoustic_chime = False
             self.haptic_pulse = False
             self.hazard_flashers = True
-            self.accel_mss = 0.0   # Coast / prepare lane clearance
+            # hazards first, then gentle braking in the lane before the full manoeuvre
+            self.accel_mss = config.PHASE_2_DECEL_MSS if self.mrm_timer >= config.PHASE_2_BRAKE_S else 0.0
 
             if self.mrm_timer >= config.PHASE_3_START_S:
                 self.state = MRMState.PHASE_3_ACTIVE_MRM
