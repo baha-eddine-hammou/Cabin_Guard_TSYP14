@@ -148,9 +148,12 @@ def main() -> None:
         timer.daemon = True
         timer.start()
     try:
-        # the MJPEG stream never ends on its own: bound the graceful shutdown so Ctrl+C always exits
-        uvicorn.run(create_app(runner), host="127.0.0.1", port=args.port, log_level="warning",
-                    timeout_graceful_shutdown=1)
+        # the MJPEG stream ends when the server starts shutting down; the bound is a backstop
+        server = None
+        app = create_app(runner, stopping=lambda: server is not None and server.should_exit)
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning",
+                                               timeout_graceful_shutdown=3))
+        server.run()
     finally:
         if timer is not None:
             timer.cancel()
