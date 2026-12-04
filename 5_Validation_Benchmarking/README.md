@@ -71,8 +71,8 @@ LIVE rows are bench measurements. For a live mimic, switch live-mimic mode on
 (M) and press S or Y when the actor starts: the key marks the onset and the
 channels stay live.
 
-The controller changed in Phase 2 (unresponsive-driver path, throttle cut), so
-`fault_matrix.py` must be re-run on the target PC before its numbers are quoted
+The controller changed in Phase 2 (unresponsive-driver path, throttle cut, and
+braking 5 s instead of 10 s after the alert), so `fault_matrix.py` must be re-run on the target PC before its numbers are quoted
 again.
 
 ## Datasets

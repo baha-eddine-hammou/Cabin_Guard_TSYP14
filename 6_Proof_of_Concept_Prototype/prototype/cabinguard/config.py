@@ -28,9 +28,13 @@ LANE_WIDTH_M = 3.5                 # Standard highway lane width (meters)
 SHOULDER_OFFSET_M = -7.0           # Right emergency shoulder (2 lanes across = -7.0 m)
 
 # UNECE R157 Phase Timings (seconds from t_event_verified)
-PHASE_1_DURATION_S = 3.0           # Pre-alert: 0 to 3s (chime, haptic pulse, override allowed)
-PHASE_2_START_S = 4.0              # Escalation: 4s (autonomous takeover, hazards active)
-PHASE_3_START_S = 10.0             # Active MRM: 10s (controlled decel -3.2 m/s^2, lateral lane change)
+PHASE_1_DURATION_S = 3.0           # Pre-alert: 0 to 3 s (chime, haptic pulse, override allowed)
+# Escalation from 3 s: hazards on first, so traffic behind is warned before the car slows
+PHASE_2_BRAKE_S = 4.0              # gentle in-lane braking from 4 s ...
+PHASE_2_DECEL_MSS = -1.0           # ... at -1 m/s^2
+PHASE_3_START_S = 5.0              # Active MRM from 5 s: -3.2 m/s^2 and the move to the shoulder
+# The driver is already judged incapacitated when Phase 1 ends, so the stop does not wait for the
+# ~10 s transition demand UN R157 gives a healthy driver asked to take back control.
 DRIVER_OVERRIDE_TORQUE_NM = 4.0    # Manual torque > 4.0 Nm cancels MRM during Phase 1
 
 # Unresponsive-driver path: a stop that needs no medical evidence. Active only while a sensor is

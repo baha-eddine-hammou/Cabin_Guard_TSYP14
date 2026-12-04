@@ -14,7 +14,7 @@ function o = cg_auto_opts(o)
 %            8 cellular down, 9 camera blinded, 10 all bearers down, 11 phase skipped
 %   t_can  : conscious driver brakes at this time (false-alarm cancel);  fa = [start dur mode] false detector evidence (mode 1 camera only, 2 all)
 %   det_delay : delay of the detector after the onset [s];  alert_s / brake_s : ALERT length and ALERT-to-BRAKE time [s];  go_phase : 2 HAZARD, 3 BRAKE
-%   profile: '' (design values of the simulation) | 'github' = values of the Python system (alert_s 4, brake_s 10, MRM -3.2 m/s^2,
+%   profile: '' (design values of the simulation) | 'github' = values of the Python system (alert_s 3, brake_s 5, MRM -3.2 m/s^2; its 1 s at -1 m/s^2 before BRAKE is not modelled,
 %            detector latency of the fused AI: syncope 12.0 s, seizure 12.5 s median, 100 km/h on the highway, T 45 s)
 %   mode   : 'full' (brake + move right when free) | 'brake_only' (never leaves the lane; for comparison)
 d = struct('type', 'highway', 'seed', 1, 'file', '', 'ego', [], 'v0', [], 'T', [], 't_act', 5, 'a_comf', 3.2, 'e1_0', 0, 'dpsi0', 0, ...
@@ -28,7 +28,7 @@ for k = 1:numel(f)
 end
 if strcmpi(o.profile, 'github')
     lat = 12.0;  if o.ev == 2, lat = 12.5; end        % measured median latency onset -> verified event (results/fusion_metrics.json)
-    o.alert_s = 4;  o.brake_s = 10;  o.mrm_decel = -3.2;  o.a_comf = 3.2;
+    o.alert_s = 3;  o.brake_s = 5;  o.mrm_decel = -3.2;  o.a_comf = 3.2;
     o.det_delay = lat - 3;                              % chain adds 1 s evidence ramp + 2 s verification = 3 s
     if strcmpi(o.type, 'highway') && isempty(o.v0) && isempty(o.file), o.v0 = 100/3.6; end
     if isempty(o.T), o.T = 45; end

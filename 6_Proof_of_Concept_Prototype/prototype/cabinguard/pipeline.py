@@ -24,7 +24,7 @@ from .emergency_link import (MEC, Bearer, EmergencyNotifier, PSAPReceiver, Pseud
                              seal_for_psap)
 from .feature_extraction import FeatureExtractor
 from .safety_controller import MRMState, UnresponsiveDriverMonitor, VehicleSafetyController
-from .vehicle_gateway import VehicleGateway
+from .vehicle_gateway import STANDSTILL_MS, VehicleGateway
 from .watchdog import CrossSensorWatchdog
 
 PHASE_CODE = {MRMState.NORMAL: 0, MRMState.PHASE_1_PRE_ALERT: 1, MRMState.PHASE_2_ESCALATION: 2,
@@ -192,6 +192,8 @@ class VehicleSide:
         if g.throttle_cut and decel == 0.0:
             decel = config.THROTTLE_CUT_COAST_MSS     # seizure: accelerator ignored, the car coasts
         self.speed_ms = max(0.0, self.speed_ms + decel * config.FUSION_DT)
+        if g.epb and self.speed_ms <= STANDSTILL_MS:
+            self.speed_ms = 0.0                       # the clamped parking brake holds the car
         if g.shoulder:
             limit = min(LATERAL_SPEED_MAX_MS, MAX_HEADING_RAD * self.speed_ms)
             vy = max(-limit, min(limit, LATERAL_GAIN * (config.SHOULDER_OFFSET_M - self.lateral_m)))

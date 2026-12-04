@@ -125,6 +125,10 @@ class VehicleGateway:
             s.decel_mss = s.decel_mss if s.decel_mss < 0.0 else FALLBACK_DECEL_MSS
         elif silent and s.phase < 2:
             s.decel_mss = 0.0       # driver in control: warn, never actuate
+        if s.phase == 4 and speed_ms > STANDSTILL_MS:
+            # the ECU's own speed estimate can reach zero a cycle before the wheels do:
+            # a standstill command is held as braking until the gateway measures the stop
+            s.decel_mss = FALLBACK_DECEL_MSS
         if speed_ms <= STANDSTILL_MS and s.phase >= 2:
             s.epb = True
             s.decel_mss = 0.0

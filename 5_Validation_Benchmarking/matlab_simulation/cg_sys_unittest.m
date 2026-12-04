@@ -57,9 +57,9 @@ chk('fault 4 host hangs BEFORE HAZARD: nothing is actuated (KNOWN LIMIT: no stop
 % --- 6 emergency call transport -----------------------------------------------------------------------
 R = chain(struct('ev', 1, 'fault', 8, 'T', 100));
 chk('fault 8 cellular down: e-call delivered by SMS about 8 s after it was placed', near(R.t_deliv - R.t_ecall, 8.0, 0.3), sprintf('%.2f s', R.t_deliv - R.t_ecall));
-% --- 1b timeline of the Python system (profile 'github': latency 12 s, HAZARD +4 s, BRAKE +10 s after the verified event) ---
-R = chain(struct('ev', 1, 'ddel', 9.0, 'alert_s', 4, 'brake_s', 10, 'v0', 27.8, 'T', 60));
-chk('github profile: ALERT 14 s (onset 2 + latency 12), HAZARD +4 s, take-over +10 s', near(R.t_alert, 14.0, 0.4) && near(R.t_haz - R.t_alert, 4.0, 0.2) && near(R.t_go - R.t_alert, 10.0, 0.3) && R.v_end < 0.1, sprintf('alert %.2f, haz %.2f, go %.2f s, v_end %.2f', R.t_alert, R.t_haz, R.t_go, R.v_end));
+% --- 1b timeline of the Python system (profile 'github': latency 12 s, HAZARD +3 s, BRAKE +5 s after the verified event) ---
+R = chain(struct('ev', 1, 'ddel', 9.0, 'alert_s', 3, 'brake_s', 5, 'v0', 27.8, 'T', 60));
+chk('github profile: ALERT 14 s (onset 2 + latency 12), HAZARD +3 s, take-over +5 s', near(R.t_alert, 14.0, 0.4) && near(R.t_haz - R.t_alert, 3.0, 0.2) && near(R.t_go - R.t_alert, 5.0, 0.3) && R.v_end < 0.1, sprintf('alert %.2f, haz %.2f, go %.2f s, v_end %.2f', R.t_alert, R.t_haz, R.t_go, R.v_end));
 
 R = chain(struct('ev', 1, 'fault', 10, 'T', 100));
 chk('fault 10 all bearers down 60 s: not delivered before they return, delivered by the 30 s retry afterwards (the manoeuvre does not wait)', R.t_deliv > 62 && R.t_deliv < 80 && R.v_end < 0.1, sprintf('delivered %.1f s', R.t_deliv));

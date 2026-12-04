@@ -88,14 +88,33 @@ def test_gateway_cuts_the_throttle_for_a_seizure_only():
 
 
 def test_seizure_vehicle_coasts_before_braking_while_a_syncope_holds_speed():
+    """Alert to full braking: a seizure coasts from the alert (throttle cut), a syncope holds speed
+    until the gentle Phase 2 braking."""
     speeds = {}
     for kind in (ScenarioType.EPILEPTIC_SEIZURE, ScenarioType.CARDIAC_SYNCOPE):
         r = run_scenario(MultimodalSensorSimulator(kind, 60, seed=1))
         t1, t3 = _first(r, "PHASE_1_PRE_ALERT"), _first(r, "PHASE_3_ACTIVE_MRM")
         v = lambda t: next(x.speed_kmh for x in r.records if x.t >= t)
         speeds[kind] = v(t1) - v(t3)
-    assert speeds[ScenarioType.EPILEPTIC_SEIZURE] > 10.0                    # ~ -0.4 m/s2 for 10 s
-    assert speeds[ScenarioType.CARDIAC_SYNCOPE] == pytest.approx(0.0, abs=0.5)
+    braking = -config.PHASE_2_DECEL_MSS * (config.PHASE_3_START_S - config.PHASE_2_BRAKE_S) * 3.6
+    coasting = -config.THROTTLE_CUT_COAST_MSS * config.PHASE_2_BRAKE_S * 3.6
+    assert speeds[ScenarioType.CARDIAC_SYNCOPE] == pytest.approx(braking, abs=0.8)          # 3.6 km/h
+    assert speeds[ScenarioType.EPILEPTIC_SEIZURE] == pytest.approx(braking + coasting, abs=0.8)   # + 5.8 km/h
+
+
+def test_phase_2_warns_with_hazards_before_it_brakes():
+    r = run_scenario(MultimodalSensorSimulator(ScenarioType.CARDIAC_SYNCOPE, 70, seed=1))
+    t1 = _first(r, "PHASE_1_PRE_ALERT")
+    rel = [(round(x.t - t1, 1), x.mrm_state, x.speed_kmh) for x in r.records if x.t >= t1]
+    first = lambda s: next(t for t, st, _ in rel if st == s)
+    assert first("PHASE_2_ESCALATION") == pytest.approx(config.PHASE_1_DURATION_S, abs=0.11)
+    assert first("PHASE_3_ACTIVE_MRM") == pytest.approx(config.PHASE_3_START_S, abs=0.11)
+    v = dict((t, sp) for t, _, sp in rel)
+    # the phase timer counts the alert's own cycle, so each step lands one 0.1 s cycle early
+    assert v[round(config.PHASE_2_BRAKE_S - 0.2, 1)] == pytest.approx(v[0.0], abs=0.1)   # hazards only until 4 s
+    assert v[round(config.PHASE_3_START_S, 1)] < v[0.0] - 3.0                       # then -1 m/s2 in the lane
+    t4 = first("PHASE_4_STANDSTILL")
+    assert t4 < config.PHASE_3_START_S + 10.0 and rel[-1][2] == 0.0                # stopped about 14 s after the alert
 
 
 def test_dispatcher_guidance_follows_the_cause():
