@@ -23,7 +23,9 @@ ALLOWED = {"reset", "event", "attack", "fault", "mode", "staged", "script"}
 log = logging.getLogger("cabinguard.demo")
 
 
-def create_app(runner: DemoRunner) -> FastAPI:
+def create_app(runner: DemoRunner, stopping=lambda: False) -> FastAPI:
+    """``stopping`` returns True once the server is shutting down: the video stream then ends
+    by itself instead of being cancelled (which uvicorn reports as an ASGI exception)."""
     app = FastAPI(title="CabinGuard-ADI demo", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -69,7 +71,7 @@ def create_app(runner: DemoRunner) -> FastAPI:
 
         async def frames():
             last = None
-            while True:
+            while not stopping():
                 jpg = cam.latest_jpeg
                 if jpg is not None and jpg is not last:
                     last = jpg
