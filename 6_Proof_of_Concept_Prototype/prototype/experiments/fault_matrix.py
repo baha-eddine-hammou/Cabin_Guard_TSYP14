@@ -48,7 +48,8 @@ CASES = {
                                            lambda r: r.vehicle.gateway.state.ecu_fault
                                            and not r.vehicle.gateway.state.fail_operational
                                            and _final(r).speed_kmh > 99, "fail silent, driver warned"),
-    "processing failure during MRM": (T.EPILEPTIC_SEIZURE, 80, {"ecu_hang_at": 32.0},
+    # the host hangs 2 s into this seed's own braking phase, wherever detection put it
+    "processing failure during MRM": (T.EPILEPTIC_SEIZURE, 80, {"ecu_hang_into_mrm_s": 2.0},
                                       lambda r: r.vehicle.gateway.state.fail_operational and _final(r).speed_kmh == 0,
                                       "gateway completes the stop"),
     "tampered CAN frames": (T.NORMAL_DRIVING, 20, {"attack": "tamper"},
@@ -87,7 +88,13 @@ def main() -> None:
     for name, (sc, dur, kw, check, expect) in CASES.items():
         ok, lat = 0, []
         for seed in range(args.seeds):
-            r = run_scenario(MultimodalSensorSimulator(sc, dur, seed), classifier=clf, seed=seed, **kw)
+            kw_run = dict(kw)
+            if "ecu_hang_into_mrm_s" in kw_run:
+                into = kw_run.pop("ecu_hang_into_mrm_s")
+                clean = run_scenario(MultimodalSensorSimulator(sc, dur, seed), classifier=clf, seed=seed)
+                t3 = next(x.t for x in clean.records if x.mrm_state == "PHASE_3_ACTIVE_MRM")
+                kw_run["ecu_hang_at"] = t3 + into
+            r = run_scenario(MultimodalSensorSimulator(sc, dur, seed), classifier=clf, seed=seed, **kw_run)
             ok += bool(check(r))
             cycle_ms += [x.compute_ms for x in r.records if x.ecu_alive]
             if r.detection_time is not None and sc in (T.CARDIAC_SYNCOPE, T.EPILEPTIC_SEIZURE):
