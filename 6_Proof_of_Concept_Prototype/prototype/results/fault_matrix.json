@@ -46,7 +46,7 @@
     },
     "processing failure during MRM": {
       "expected": "gateway completes the stop",
-      "passed": 2,
+      "passed": 10,
       "runs": 10,
       "median_detection_latency_s": 11.200000000000003
     },
@@ -93,9 +93,9 @@
     "python": "3.12.10"
   },
   "cycle_compute_ms": {
-    "median": 3.7288000003172783,
-    "p99": 6.314161999789575,
-    "max": 60.9147999994093,
+    "median": 3.854000000501401,
+    "p99": 6.966204999080221,
+    "max": 37.29690000000119,
     "deadline": 100.0
   }
 }
