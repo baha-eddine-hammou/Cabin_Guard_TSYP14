@@ -46,7 +46,7 @@
     },
     "processing failure during MRM": {
       "expected": "gateway completes the stop",
-      "passed": 10,
+      "passed": 2,
       "runs": 10,
       "median_detection_latency_s": 11.200000000000003
     },
@@ -87,10 +87,15 @@
       "median_detection_latency_s": 11.3
     }
   },
+  "host": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "Intel64 Family 6 Model 158 Stepping 13, GenuineIntel",
+    "python": "3.12.10"
+  },
   "cycle_compute_ms": {
-    "median": 5.789549499979785,
-    "p99": 10.971225560012952,
-    "max": 81.24187199996413,
+    "median": 3.7288000003172783,
+    "p99": 6.314161999789575,
+    "max": 60.9147999994093,
     "deadline": 100.0
   }
 }
