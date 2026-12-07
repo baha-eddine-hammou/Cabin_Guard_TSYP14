@@ -36,6 +36,22 @@ Steer pot─GPIO32──────┘                    │ cellular / SMS
                                      PSAP endpoint
 ```
 
+## Try the sensor wiring in a simulator first (Wokwi)
+
+`wokwi/` holds the same pins in the free browser simulator at wokwi.com:
+open a new ESP32 project, paste `wokwi/sketch.ino` and `wokwi/diagram.json`
+over the two files it creates, and press play. The sketch configures the
+MPU6050 exactly as `cabin_node` does and prints the acceleration in g and
+the three ADC readings five times a second. Click the MPU6050 to change its
+acceleration; drag the sliders (seat FSR on GPIO34, rim FSR on GPIO35) and
+turn the knob (steering on GPIO32).
+
+Wokwi has no FSR, no capacitive touch and no CAN transceiver, and it does not
+simulate resistor dividers, so each FSR divider appears as a slider giving its
+output voltage. The touch pads and the MCP2551 are checked on the bench
+(`calibrate_bench.py`, `can_selftest/`). The same sketch, flashed to the real
+board, is a quick check of a freshly wired breadboard (Serial Monitor at 115200).
+
 ## Bring-up
 
 1. Flash `esp32_sensor_node.ino` (Arduino IDE, board "ESP32 Dev Module").
