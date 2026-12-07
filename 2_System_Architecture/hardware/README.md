@@ -86,6 +86,9 @@ node speaks slcan (`lib/slcan_core/slcan_core.h`), which python-can drives
 like a commercial adapter. With a third ESP32, `esp32_sensor_node/` (sensors
 only) and two `can_bridge` nodes with `--can slcan:` on both sides also work.
 
+The whole bench on one page (both ESP32, both MCP2551, every sensor):
+`full_bench_wiring.png`.
+
 ### MCP2551 wiring (both nodes)
 
 The MCP2551 runs on 5 V and the ESP32 on 3.3 V, so its RXD output (5 V) must go
