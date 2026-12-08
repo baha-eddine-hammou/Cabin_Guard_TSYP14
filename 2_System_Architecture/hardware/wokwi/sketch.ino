@@ -60,6 +60,10 @@ void loop() {
   uint8_t b[6];
   float g[3] = {0, 0, 0};
   bool imu = mpu_read(0x3B, b, 6);
+  if (imu && !(b[0] | b[1] | b[2] | b[3] | b[4] | b[5])) {
+    imu = false;                       // answers but still asleep: connected after power-up
+    mpu_setup();
+  }
   if (imu)
     for (int i = 0; i < 3; i++) g[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]) / lsb_per_g;
   int seat = analogRead(PIN_SEAT), rim = analogRead(PIN_RIM), steer = analogRead(PIN_STEER);
