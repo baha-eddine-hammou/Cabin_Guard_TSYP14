@@ -109,11 +109,11 @@ def main() -> None:
                     dev.close()
             raise SystemExit(error)
     can_tx = can_rx = None
+    bitrate = 125000 if args.single_wire else 500000   # used for the bus label even without a real bus
     if args.can or args.gateway_can:
         if not (args.can and args.gateway_can):
             raise SystemExit("a real bus needs both ends: --can (the ECU's node) and --gateway-can (the gateway's node)")
         from cabinguard.hardware import CanBus, NodeCanBus
-        bitrate = 125000 if args.single_wire else 500000
         if args.can == "node":
             if node is None:
                 raise SystemExit("--can node sends through the cabin node: give its port with --serial")
