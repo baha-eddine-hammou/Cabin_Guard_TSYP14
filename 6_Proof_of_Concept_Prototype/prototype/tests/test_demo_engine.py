@@ -1,6 +1,7 @@
 """Jury demo engine: scripted events end on the shoulder, attacks get the right verdicts, reset is clean."""
 import json
 
+import numpy as np
 import pytest
 
 from cabinguard.demo.engine import DemoEngine, to_json
@@ -127,8 +128,8 @@ def test_faults_toggle_and_reset_is_clean():
     rec, t = run(e, t, 1.0)
     assert rec["provenance"]["injected"] == ["blind", "attack:forge"]
     ch = rec["provenance"]["channels"]
-    assert ch["face"]["class"] == ch["pulse"]["class"] == ch["seat"]["class"] == "INJECTED"
-    assert ch["imu"]["class"] == "SYNTHETIC"
+    assert ch["face"]["class"] == ch["pulse"]["class"] == ch["wheel"]["class"] == "INJECTED"
+    assert ch["imu"]["class"] == ch["seat"]["class"] == "SYNTHETIC"
     assert rec["inputs"]["snr_db"] == -5.0
     assert rec["counters"]["mac"] > 0
     e.submit("fault", "blind")                           # second press switches it off
@@ -264,3 +265,38 @@ def test_wire_tap_bus_labels_arrivals_by_sender_and_feeds_the_gateway_in_arrival
     assert [s for _, _, s in rows] == ["ECU", "ATTACKER", "BUS (other node)"]
     assert bus.drain() == [(0x121, b"\x01" * 8), (0x120, b"\x02" * 8), (0x120, b"\x03" * 8)]
     assert bus.drain() == []
+
+
+class KnobNode:
+    """Stands in for the ESP32 sensor node: upright seat, normal grip, a steering knob set by the test."""
+
+    def __init__(self):
+        self.torque_nm = 0.0
+
+    def fill(self, snap):
+        snap.imu_t = snap.seat_t = snap.t
+        snap.imu_window_g = np.tile([0.0, 0.0, 1.0], (50, 1))
+        snap.fsr_pressure, snap.grip, snap.steering_torque_nm = 0.85, "ACTIVE", self.torque_nm
+
+
+def test_seat_and_wheel_are_separate_channels():
+    e = DemoEngine(node=KnobNode())
+    e.submit("mode", "seat:sim")
+    rec, _ = run(e, 100.0, 0.5)
+    ch = rec["provenance"]["channels"]
+    assert ch["seat"]["class"] == "SYNTHETIC" and ch["wheel"]["class"] == "LIVE"
+
+
+def test_live_steering_knob_steers_the_car_within_the_road():
+    node = KnobNode()
+    e = DemoEngine(node=node)
+    rec, t = run(e, 100.0, 2.0)
+    assert rec["vehicle"]["lateral_m"] == 0.0          # knob at centre: the car holds its lane
+    node.torque_nm = -5.0                              # to the right
+    rec, t = run(e, t, 2.0)
+    assert rec["vehicle"]["lateral_m"] < -1.0
+    rec, t = run(e, t, 20.0)
+    assert rec["vehicle"]["lateral_m"] >= -7.8         # stops at the shoulder's outer edge
+    node.torque_nm = 5.0                               # back to the left
+    rec, t = run(e, t, 20.0)
+    assert 0.0 < rec["vehicle"]["lateral_m"] <= 0.8    # stops at the left road edge

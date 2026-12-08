@@ -264,7 +264,7 @@ def test_bus_check_passes_on_a_working_bus_and_names_the_wiring_on_a_dead_one(tm
     if joined:
         assert ok and r["cabin_to_bridge"] == r["bridge_to_cabin"] == N and lines[-1].startswith("PASS")
         ch = recs[-1]["provenance"]["channels"]
-        assert ch["imu"]["class"] == ch["seat"]["class"] == "SYNTHETIC"
+        assert ch["imu"]["class"] == ch["seat"]["class"] == ch["wheel"]["class"] == "SYNTHETIC"
         assert "one shared wire" in recs[-1]["provenance"]["bus"]
         assert any(row["sender"] == "ECU" and row["verdict"] == "OK" for rec in recs for row in rec["can"])
     else:

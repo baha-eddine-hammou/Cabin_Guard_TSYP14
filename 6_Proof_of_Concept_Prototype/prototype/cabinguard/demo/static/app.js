@@ -85,7 +85,7 @@ function chip(label, cls, detail) {
 }
 const CHANNEL_FAULTS = ["blind", "imu_drop", "seat_freeze"];     // shown on the channel chips they overwrite
 function renderChips(p, busStatus) {
-  const names = { pulse: "Pulse", face: "Face", imu: "Headrest IMU", seat: "Seat+wheel" };
+  const names = { pulse: "Pulse", face: "Face", imu: "Headrest IMU", seat: "Seat", wheel: "Wheel" };
   let h = Object.entries(p.channels).map(([ch, v]) => chip(names[ch], v.class, v.class === "SYNTHETIC" ? "" : v.detail)).join("");
   h += p.injected.filter((x) => !CHANNEL_FAULTS.includes(x)).map((x) => chip("Injected", "INJECTED", x)).join("");
   h += `<span class="chip key"><b>Key</b>${p.key}</span>`;          // a key is not an evidence class

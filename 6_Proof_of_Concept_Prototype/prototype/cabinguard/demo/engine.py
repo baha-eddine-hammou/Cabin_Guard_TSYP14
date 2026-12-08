@@ -4,7 +4,7 @@ The engine runs exactly the code the paper evaluates (``CabinGuardECU`` and
 ``VehicleSide``: detection, MRM state machine, SecOC gateway, eCall, DENM) and
 adds only what a demonstration needs:
 
-* four input channels (pulse, face, headrest IMU, seat and wheel), each fed by
+* five input channels (pulse, face, headrest IMU, seat, wheel), each fed by
   the scenario simulator or by a live device (webcam, ESP32 sensor node);
 * operator commands: start an event (seizure or syncope), inject a CAN attack,
   inject a sensor or processing fault, reset;
@@ -45,15 +45,15 @@ from ..simulator import EVENT_ONSET_S, MultimodalSensorSimulator, ScenarioType, 
 from ..watchdog import DISTRUST_S
 
 DEMO_KEY = bytes(range(16))
-CHANNELS = ("pulse", "face", "imu", "seat")
+CHANNELS = ("pulse", "face", "imu", "seat", "wheel")
 EVENT_LEAD_S = 1.0                 # event onset this long after the operator presses the button
 ATTACK_S = 2.0                     # each injected attack lasts this long, one frame per cycle
 BASE_DURATION_S = 900.0            # normal-driving stream length before it restarts
 EVENTS = {"seizure": ScenarioType.EPILEPTIC_SEIZURE, "syncope": ScenarioType.CARDIAC_SYNCOPE}
 FAULTS = ("blind", "imu_drop", "seat_freeze", "ecu_hang", "cellular_down")
 SEIZURE_S = 45.0                   # demo seizure: 8 s tonic, then clonic jerks, then still postictal
-# channels whose signals each fault overwrites (blind also overwrites the wheel torque when the seat is simulated)
-FAULT_CHANNELS = {"blind": ("pulse", "face"), "imu_drop": ("imu",), "seat_freeze": ("seat",)}
+# channels whose signals each fault overwrites (blind also overwrites the wheel torque when the wheel is simulated)
+FAULT_CHANNELS = {"blind": ("pulse", "face"), "imu_drop": ("imu",), "seat_freeze": ("seat", "wheel")}
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -223,7 +223,7 @@ class DemoEngine:
         if self.camera is not None:
             self.state.modes["face"] = "live"         # rPPG on a webcam is not reliable enough: pulse stays sim
         if self.node is not None and self.live_sensors:
-            self.state.modes["imu"] = self.state.modes["seat"] = "live"
+            self.state.modes["imu"] = self.state.modes["seat"] = self.state.modes["wheel"] = "live"
         self.bus = WireTapBus(self.can_tx, self.can_rx) if self.physical else TapBus()
         self.ecu = CabinGuardECU(self.key)
         self.vehicle = VehicleSide(self.key, seed=self.seed, psap_url=self.psap_url)
@@ -301,21 +301,23 @@ class DemoEngine:
                     snap.ear = snap.pitch_deg = None          # a stalled camera shows no eye or head values
             if s.modes["pulse"] == "live":
                 snap.new_beats = live.new_beats
-        if self.node is not None and (s.modes["imu"] == "live" or s.modes["seat"] == "live"):
+        if self.node is not None and any(s.modes[c] == "live" for c in ("imu", "seat", "wheel")):
             live = SensorSnapshot(t=now, camera_t=None, imu_t=None, seat_t=None)
             self.node.fill(live)
             if s.modes["imu"] == "live":
                 snap.imu_t, snap.imu_window_g = live.imu_t, live.imu_window_g
-            if s.modes["seat"] == "live":
-                snap.seat_t, snap.fsr_pressure, snap.grip = live.seat_t, live.fsr_pressure, live.grip
+            if s.modes["seat"] == "live":          # seatback pressure sensor
+                snap.seat_t, snap.fsr_pressure = live.seat_t, live.fsr_pressure
+            if s.modes["wheel"] == "live":         # rim pressure sensor and steering knob
+                snap.seat_t, snap.grip = live.seat_t, live.grip
                 snap.steering_torque_nm = live.steering_torque_nm
         # operator-injected faults, applied last
         if "blind" in s.faults:
             # A laser saturates the camera: the face is still found but over-exposed, the pulse
             # disappears and the eyes read closed, while the driver keeps steering (as in the
-            # simulator's blinding scenario, unless the seat channel is live).
+            # simulator's blinding scenario, unless the wheel channel is live).
             snap.optical_snr_db, snap.ear, snap.new_beats = -5.0, 0.05, []
-            if s.modes["seat"] == "sim":
+            if s.modes["wheel"] == "sim":
                 # the awake driver keeps steering, as in the simulator's blinding scenario (2.1 +- 0.2 Nm)
                 snap.steering_torque_nm = float(2.1 + self._rng.normal(0.0, 0.2))
         if "imu_drop" in s.faults:
@@ -346,7 +348,9 @@ class DemoEngine:
         frames = self.bus.settle() if self.physical else list(self.bus.cycle)
         gw = self.vehicle.gateway
         n_before = gw.n_verdicts
-        g = self.vehicle.step(now, self.bus, self.ecu, driver_brake=snap.brake_pedal)
+        # a live steering knob steers the car while the ECU does not command the move to the shoulder
+        steer = snap.steering_torque_nm if s.modes["wheel"] == "live" and "seat_freeze" not in s.faults else None
+        g = self.vehicle.step(now, self.bus, self.ecu, driver_brake=snap.brake_pedal, driver_torque_nm=steer)
         n_new = gw.n_verdicts - n_before
         new_verdicts = list(gw.verdicts)[-n_new:] if n_new else []
         self.distance_m += self.vehicle.speed_ms * config.FUSION_DT
@@ -398,8 +402,8 @@ class DemoEngine:
     def _provenance(self) -> dict:
         s, tags = self.state, {}
         overwritten = {ch: f for f in sorted(s.faults) for ch in FAULT_CHANNELS.get(f, ())}
-        if "blind" in s.faults and s.modes["seat"] == "sim":
-            overwritten.setdefault("seat", "blind")
+        if "blind" in s.faults and s.modes["wheel"] == "sim":
+            overwritten.setdefault("wheel", "blind")
         for ch in CHANNELS:
             live = s.modes[ch] == "live"
             if ch in overwritten:
