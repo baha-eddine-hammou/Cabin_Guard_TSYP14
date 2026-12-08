@@ -14,6 +14,7 @@ communication failure (``bearer_outage``).
 """
 from __future__ import annotations
 
+import math
 import random
 import time
 from dataclasses import dataclass, field
@@ -37,6 +38,12 @@ MAX_OVERRUNS = 3
 LATERAL_GAIN = 0.8                 # 1/s, proportional approach to the target offset
 LATERAL_SPEED_MAX_MS = 1.5
 MAX_HEADING_RAD = 0.1
+DRIVER_STEER_DEADBAND_NM = 0.5     # a knob resting near centre does not move the car
+DRIVER_STEER_GAIN = 0.3            # m/s of lateral speed per Nm of driver torque (bench demo, not a vehicle model)
+CAR_HALF_WIDTH_M = 0.95
+# road edges as the dashboard draws them: two travel lanes and the hard shoulder on the right
+ROAD_LEFT_M = config.LANE_WIDTH_M / 2 - CAR_HALF_WIDTH_M
+ROAD_RIGHT_M = config.SHOULDER_OFFSET_M - config.LANE_WIDTH_M / 2 + CAR_HALF_WIDTH_M
 
 
 class Bus:
@@ -184,7 +191,8 @@ class VehicleSide:
         self.rng = random.Random(self.seed)
         self._mec_submitted = False
 
-    def step(self, t: float, bus: Bus, ecu: CabinGuardECU, driver_brake: bool = False):
+    def step(self, t: float, bus: Bus, ecu: CabinGuardECU, driver_brake: bool = False,
+             driver_torque_nm: float | None = None):
         for arb_id, data in bus.drain():
             self.gateway.receive(t, arb_id, data, driver_override=driver_brake)
         g = self.gateway.tick(t, self.speed_ms)
@@ -194,10 +202,15 @@ class VehicleSide:
         self.speed_ms = max(0.0, self.speed_ms + decel * config.FUSION_DT)
         if g.epb and self.speed_ms <= STANDSTILL_MS:
             self.speed_ms = 0.0                       # the clamped parking brake holds the car
+        limit = min(LATERAL_SPEED_MAX_MS, MAX_HEADING_RAD * self.speed_ms)
         if g.shoulder:
-            limit = min(LATERAL_SPEED_MAX_MS, MAX_HEADING_RAD * self.speed_ms)
             vy = max(-limit, min(limit, LATERAL_GAIN * (config.SHOULDER_OFFSET_M - self.lateral_m)))
             self.lateral_m += vy * config.FUSION_DT
+        elif driver_torque_nm is not None and abs(driver_torque_nm) > DRIVER_STEER_DEADBAND_NM:
+            # the driver steers (positive torque = to the left), kept between the road edges
+            vy = DRIVER_STEER_GAIN * (driver_torque_nm - math.copysign(DRIVER_STEER_DEADBAND_NM, driver_torque_nm))
+            self.lateral_m += max(-limit, min(limit, vy)) * config.FUSION_DT
+            self.lateral_m = max(ROAD_RIGHT_M, min(ROAD_LEFT_M, self.lateral_m))
         if g.ecall_requested and not self._mec_submitted:
             d = ecu.decision
             etiology = ecu.controller.confirmed_etiology if not ecu.failed else "Unspecified"

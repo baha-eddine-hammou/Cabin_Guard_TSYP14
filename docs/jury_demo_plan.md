@@ -71,7 +71,7 @@ Abbreviations used throughout: MRM = minimum-risk manoeuvre; SecOC = the AUTOSAR
    - posterior and evidence bars;
    - a decoded CAN trace with a SecOC verdict on every frame;
    - a PSAP console that decrypts and verifies the 76-byte MEC.
-3. **Each input labelled by where it comes from.** The four inputs are pulse, face, headrest IMU, and seat+wheel. Each one is independently:
+3. **Each input labelled by where it comes from.** The five inputs are pulse, face, headrest IMU, seat, and wheel. Each one is independently:
    - **SYNTHETIC** (grey);
    - **DATASET REPLAY** (blue), run through models that never saw that recording during training, with dataset, record and model named on screen;
    - **LIVE** (green).
