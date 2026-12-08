@@ -52,7 +52,9 @@ static bool mpu_read(int16_t a[3]) {
   if (Wire.endTransmission(false) != 0) return false;
   if (Wire.requestFrom((int)MPU_ADDR, 6) != 6) return false;
   for (int i = 0; i < 3; i++) a[i] = (int16_t)((Wire.read() << 8) | Wire.read());
-  return true;
+  // all three exactly 0: the chip answers but still sleeps (it was connected after
+  // power-up, e.g. a loose pin); report a failure so the caller wakes it
+  return a[0] != 0 || a[1] != 0 || a[2] != 0;
 }
 
 static inline void put16(uint8_t *p, uint16_t v) { p[0] = v & 0xFF; p[1] = v >> 8; }
