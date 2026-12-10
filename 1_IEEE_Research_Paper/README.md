@@ -1,6 +1,6 @@
 # 1. IEEE-Style Research Paper
 
-The Phase 1 paper: five pages including references, `IEEEtran` conference
+The paper, updated for Phase 2: at most six pages including references, `IEEEtran` conference
 format, anonymous for review.
 
 | File | What it is |
@@ -21,7 +21,7 @@ pdflatex IEEE_Research_Paper_CabinGuard.tex          # second pass for reference
 python ../tools/check_manuscript.py IEEE_Research_Paper_CabinGuard.tex
 ```
 
-The checker enforces the house rules in `CLAUDE.md` and the 5-page limit
+The checker enforces the house rules in `CLAUDE.md` and the 6-page limit
 (it reads the `.log` of the last build).
 
 ## Where the numbers come from

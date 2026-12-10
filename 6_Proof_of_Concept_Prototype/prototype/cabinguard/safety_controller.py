@@ -57,7 +57,8 @@ class UnresponsiveDriverMonitor:
         self.fired = False
 
     def update(self, features, degraded_level: int, speed_ms: float) -> bool:
-        active = degraded_level >= 1 and features.seat_ok and speed_ms > config.UNRESPONSIVE_MIN_SPEED_MS
+        # only while two sensors remain (degraded modes 1 and 2): in mode 3 no MRM may start at all
+        active = 1 <= degraded_level <= 2 and features.seat_ok and speed_ms > config.UNRESPONSIVE_MIN_SPEED_MS
         if not active:
             self.idle_s, self._torque, self.fired = 0.0, [], False
             return False

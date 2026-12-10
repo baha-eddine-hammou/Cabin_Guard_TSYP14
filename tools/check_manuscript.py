@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mechanical checks for the house manuscript rules in CLAUDE.md.
 
-Usage: python tools/check_manuscript.py paper.tex [--max-pages 5]
+Usage: python tools/check_manuscript.py paper.tex [--max-pages 6]
 
 Each finding is printed as ``rule N  line L: message``. The exit status is the
 number of findings (capped at 255), so a clean manuscript exits with 0. Rules
@@ -182,7 +182,7 @@ def check(tex_path: Path, max_pages: int) -> list[tuple[str, int, str]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("tex", type=Path)
-    ap.add_argument("--max-pages", type=int, default=5)
+    ap.add_argument("--max-pages", type=int, default=6)
     args = ap.parse_args()
     findings = check(args.tex, args.max_pages)
     for rule, line, msg in findings:

@@ -30,6 +30,8 @@ def test_unresponsive_monitor_fires_only_with_a_sensor_lost_and_no_steering_inpu
     assert _cycles(UnresponsiveDriverMonitor(), n, level=1)                 # camera lost, wheel still: fires at 10 s
     assert not _cycles(UnresponsiveDriverMonitor(), n - 1, level=1)         # not before
     assert not _cycles(UnresponsiveDriverMonitor(), 3 * n, level=0)         # all sensors: detection decides alone
+    assert _cycles(UnresponsiveDriverMonitor(), n, level=2)                 # IMU lost: fires too
+    assert not _cycles(UnresponsiveDriverMonitor(), 3 * n, level=3)         # one sensor left: no MRM may start
     assert not _cycles(UnresponsiveDriverMonitor(), 3 * n, level=1, seat_ok=False)   # no steering channel: cannot judge
     m = UnresponsiveDriverMonitor()
     assert not any(m.update(_f(), 1, 0.0) for _ in range(3 * n))            # stopped vehicle: not active

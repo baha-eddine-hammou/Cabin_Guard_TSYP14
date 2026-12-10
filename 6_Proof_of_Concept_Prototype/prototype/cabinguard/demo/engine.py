@@ -453,7 +453,7 @@ class DemoEngine:
                     "compute_ms": None if ecu.failed else round(getattr(ecu, "last_compute_ms", 0.0), 2),
                     "overruns": ecu.overruns},
             "unresponsive": {"idle_s": round(ecu.unresponsive.idle_s, 1), "needed_s": config.UNRESPONSIVE_S,
-                             "active": bool(f) and (ecu.decision is not None and ecu.decision.degraded_level >= 1)
+                             "active": bool(f) and (ecu.decision is not None and 1 <= ecu.decision.degraded_level <= 2)
                              and f.seat_ok and veh.speed_ms > config.UNRESPONSIVE_MIN_SPEED_MS},
             "mrm": {"state": ecu.controller.state.name if not ecu.failed else "ECU_FAILED",
                     "timer_s": round(ecu.controller.mrm_timer, 1), "etiology": ecu.controller.confirmed_etiology},
