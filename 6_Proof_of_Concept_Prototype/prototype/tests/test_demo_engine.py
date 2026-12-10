@@ -288,6 +288,19 @@ def test_seat_and_wheel_are_separate_channels():
     assert ch["seat"]["class"] == "SYNTHETIC" and ch["wheel"]["class"] == "LIVE"
 
 
+def test_live_mimic_survives_reset_and_keeps_live_channels_live():
+    e = DemoEngine(node=KnobNode())
+    e.submit("staged", "on")
+    rec, t = run(e, 100.0, 0.5)
+    e.submit("reset")                                  # Esc between takes must not drop Live mimic
+    rec, t = run(e, t, 0.5)
+    e.submit("event", "seizure")
+    rec, t = run(e, t, 0.5)
+    assert rec["event"]["staged"]
+    ch = rec["provenance"]["channels"]
+    assert ch["seat"]["class"] == "LIVE" and ch["wheel"]["class"] == "LIVE"
+
+
 def test_live_steering_knob_steers_the_car_within_the_road():
     node = KnobNode()
     e = DemoEngine(node=node)
