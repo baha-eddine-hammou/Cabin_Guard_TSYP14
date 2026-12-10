@@ -31,6 +31,7 @@ from cabinguard.paths import DATA  # noqa: E402
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 HORIZON_S = 90.0                  # an event not alerted within this long counts as missed
 PHASES = ["NORMAL", "PHASE_1_PRE_ALERT", "PHASE_2_ESCALATION", "PHASE_3_ACTIVE_MRM", "PHASE_4_STANDSTILL"]
+ATTACK_SENDERS = ("ATTACKER", "ECU (compromised)")   # the frames the operator's attack keys inject
 ECU_FAILED = "ECU_FAILED"          # the dashboard's state while the ECU is failed silent (operator key H)
 
 
@@ -74,7 +75,7 @@ def analyse_run(run: list[dict]) -> dict:
     dt = 0.1
     out = {"normal_s": Counter(), "alerts": Counter(), "stops": Counter(), "events": [], "attack": Counter(),
            "attack_accepted": [], "compute_ms": [], "overruns": 0, "ecall": [], "bus": set(), "comms": set(),
-           "ecu_failed": False}
+           "ecu_failed": False, "foreign": Counter(), "false_alert_detail": []}
     onset_t = kind = ev_class = None
     staged = False
     t_alert = t_takeover = t_stop = None
@@ -100,6 +101,14 @@ def analyse_run(run: list[dict]) -> dict:
             if kind is None or (onset_t is not None and t < onset_t):
                 out["alerts"][cls] += 1                        # no event, or before its onset: a false alert
                 pre_onset_alert |= kind is not None
+                u = r.get("unresponsive") or {}
+                out["false_alert_detail"].append({
+                    "t": round(t, 1), "class": cls,
+                    # the unresponsive-driver path alerts without medical evidence (a sensor lost, no steering)
+                    "cause": "unresponsive driver (no steering input, a sensor lost)"
+                             if u.get("idle_s", 0) >= u.get("needed_s", float("inf")) else "detection",
+                    "sensors_lost": sorted(k for k, ok in (r.get("health") or {}).items() if not ok),
+                    "injected": r["provenance"]["injected"]})
             elif t_alert is None:
                 t_alert = t
         if state == "PHASE_3_ACTIVE_MRM" and prev_state != state:
@@ -110,10 +119,14 @@ def analyse_run(run: list[dict]) -> dict:
         if state == "PHASE_4_STANDSTILL" and t_stop is None and kind:
             t_stop = t
         for row in r["can"]:
-            if row["sender"] not in ("ECU", "Telematics"):
-                out["attack"][row["verdict"]] += 1
-                if row["verdict"] == "OK":
-                    out["attack_accepted"].append((t, row["sender"], row["signals"]))
+            if row["sender"] not in ATTACK_SENDERS:
+                if row["sender"] not in ("ECU", "Telematics"):
+                    # a frame the dashboard did not match to its own sends: kept apart, not an attack
+                    out["foreign"][row["verdict"]] += 1
+                continue
+            out["attack"][row["verdict"]] += 1
+            if row["verdict"] == "OK":
+                out["attack_accepted"].append((t, row["sender"], row["signals"]))
         tm = r["telematics"]
         out["ecu_failed"] |= state == ECU_FAILED
         if state in PHASES and PHASES.index(state) >= 2 and t_ecall_req is None:
@@ -139,7 +152,8 @@ def analyse_run(run: list[dict]) -> dict:
 def report(paths: list[Path]) -> dict:
     tot = {"normal_h": defaultdict(float), "false_alerts": Counter(), "false_stops": Counter(), "events": [],
            "attack": Counter(), "attack_accepted": [], "compute_ms": [], "overruns": 0, "ecall": [],
-           "bus": set(), "comms": set(), "ecu_failed_runs": 0}
+           "bus": set(), "comms": set(), "ecu_failed_runs": 0,
+           "foreign": Counter(), "false_alert_detail": []}
     sessions = []
     for p in paths:
         header, recs = load(p)
@@ -155,6 +169,8 @@ def report(paths: list[Path]) -> dict:
             tot["false_stops"].update(a["stops"])
             tot["events"] += a["events"]
             tot["attack"].update(a["attack"])
+            tot["foreign"].update(a["foreign"])
+            tot["false_alert_detail"] += a["false_alert_detail"]
             tot["attack_accepted"] += a["attack_accepted"]
             tot["compute_ms"] += a["compute_ms"]
             tot["overruns"] = max(tot["overruns"], a["overruns"])
@@ -193,8 +209,12 @@ def report(paths: list[Path]) -> dict:
         "sessions": sessions, "bus": sorted(tot["bus"]), "comms": sorted(tot["comms"]),
         "by_class": by_class,
         "events": tot["events"],
+        "false_alert_detail": tot["false_alert_detail"],
         "attacks": {"frames": int(sum(tot["attack"].values())), "rejected": int(rejected),
                     "by_verdict": dict(tot["attack"]), "accepted": tot["attack_accepted"]},
+        "unmatched_frames": {"note": "received on the bus but not matched to a frame this dashboard sent "
+                                     "(e.g. genuine frames delivered late in a burst); not attack frames",
+                             "by_verdict": dict(tot["foreign"])},
         "ecall": tot["ecall"],
         "ecu_failed_runs": tot["ecu_failed_runs"],
         "cycle_ms": None if ms.size == 0 else {"n": int(ms.size), "median": round(float(np.median(ms)), 2),
@@ -215,10 +235,16 @@ def print_summary(r: dict) -> None:
             print(f"   {kind}: detected {e['detected']}/{e['n']}, cause correct {e['correct_cause']}/{e['n']}, "
                   f"median alert {e['median_alert_s']} s, takeover {e['median_takeover_s']} s after onset, "
                   f"alerted before onset {e['alerted_before_onset']}")
+    for fa in r["false_alert_detail"]:
+        print(f"   false alert at {fa['t']} s [{fa['class']}]: {fa['cause']}; sensors lost {fa['sensors_lost'] or 'none'}"
+              + (f"; injected {fa['injected']}" if fa["injected"] else ""))
     a = r["attacks"]
     if a["frames"]:
         print(f"\nattack frames on the bus: {a['frames']}, rejected {a['rejected']} ({a['by_verdict']}), "
               f"accepted {len(a['accepted'])}")
+    u = r["unmatched_frames"]["by_verdict"]
+    if u:
+        print(f"frames on the bus not matched to this dashboard's sends (not attacks): {sum(u.values())} {u}")
     for e in r["ecall"]:
         print(f"emergency message: acknowledged {e['delivered_after_s']} s after the request, via {e['bearer']} "
               f"({e['psap']} centre, {e['attempts']} attempts)")
