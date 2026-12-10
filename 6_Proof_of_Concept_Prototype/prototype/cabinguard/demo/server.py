@@ -29,6 +29,15 @@ def create_app(runner: DemoRunner, stopping=lambda: False) -> FastAPI:
     app = FastAPI(title="CabinGuard-ADI demo", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+    @app.middleware("http")
+    async def revalidate(request, call_next):
+        # the browser checks the page, script and style on every load, so a git pull
+        # never meets a cached old stylesheet beside a new script
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
