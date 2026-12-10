@@ -475,5 +475,23 @@ class CanBus:
             out.append((msg.arbitration_id, bytes(msg.data)))
         return out
 
+    def controller_status(self) -> str | None:
+        """The slcan bridge's own controller state (its E command), or None if it has none.
+
+        Reads the port directly, so call it only when no frames are expected.
+        """
+        port = getattr(self.bus, "serialPortOrig", None)
+        if port is None:
+            return None
+        port.write(b"E\r")
+        port.flush()
+        got, end = b"", time.monotonic() + 0.5
+        while time.monotonic() < end:
+            got += port.read(port.in_waiting or 1)
+            for line in got.split(b"\r"):
+                if line.startswith(b"E "):
+                    return line.decode(errors="replace")
+        return None
+
     def close(self):
         self.bus.shutdown()

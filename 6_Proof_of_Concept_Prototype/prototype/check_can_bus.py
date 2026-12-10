@@ -99,7 +99,14 @@ def main() -> None:
             raise SystemExit(f"no frames from the cabin node on {args.serial}: wrong port, or not the cabin_node firmware")
         iface, _, chan = args.gateway_can.partition(":")
         bridge = CanBus(iface, chan, bitrate=125000 if args.single_wire else 500000)
+        opened = bridge.controller_status()
         ok, lines = verdict(check(node, bridge), args.single_wire)
+        after = bridge.controller_status()
+        if opened is not None:
+            lines.insert(3, f"bridge CAN controller after opening: {opened}")
+            lines.insert(4, f"bridge CAN controller after the test: {after}")
+            if not ok and "state=running" not in opened:
+                lines.insert(5, "  (the bridge's controller was not running after python-can opened it)")
         print("\n".join(lines))
     finally:
         if bridge is not None:
