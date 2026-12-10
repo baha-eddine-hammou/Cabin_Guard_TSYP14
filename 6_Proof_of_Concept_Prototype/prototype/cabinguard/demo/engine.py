@@ -218,8 +218,14 @@ class DemoEngine:
         self.commands.put(Command(name, arg))
 
     def reset(self) -> None:
-        """Rebuild ECU, gateway, plant and notifier together, so no stale freshness or phase survives."""
+        """Rebuild ECU, gateway, plant and notifier together, so no stale freshness or phase survives.
+
+        Live mimic is an operator mode, not run state: it survives the reset, so Esc then S keeps
+        the live channels live.
+        """
+        staged = getattr(getattr(self, "state", None), "staged", False)
         self.state = DemoState()
+        self.state.staged = staged
         if self.camera is not None:
             self.state.modes["face"] = "live"         # rPPG on a webcam is not reliable enough: pulse stays sim
         if self.node is not None and self.live_sensors:
