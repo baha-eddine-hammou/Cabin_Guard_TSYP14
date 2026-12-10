@@ -31,6 +31,7 @@ from cabinguard.paths import DATA  # noqa: E402
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 HORIZON_S = 90.0                  # an event not alerted within this long counts as missed
 PHASES = ["NORMAL", "PHASE_1_PRE_ALERT", "PHASE_2_ESCALATION", "PHASE_3_ACTIVE_MRM", "PHASE_4_STANDSTILL"]
+ECU_FAILED = "ECU_FAILED"          # the dashboard's state while the ECU is failed silent (operator key H)
 
 
 def cycle_class(rec: dict) -> str:
@@ -47,7 +48,10 @@ def load(path: Path) -> tuple[dict, list[dict]]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
-        d = json.loads(line)
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:   # the last line of a session stopped mid-write
+            continue
         if "session" in d:
             header = d
         else:
@@ -69,7 +73,8 @@ def split_runs(recs: list[dict]) -> list[list[dict]]:
 def analyse_run(run: list[dict]) -> dict:
     dt = 0.1
     out = {"normal_s": Counter(), "alerts": Counter(), "stops": Counter(), "events": [], "attack": Counter(),
-           "attack_accepted": [], "compute_ms": [], "overruns": 0, "ecall": [], "bus": set(), "comms": set()}
+           "attack_accepted": [], "compute_ms": [], "overruns": 0, "ecall": [], "bus": set(), "comms": set(),
+           "ecu_failed": False}
     onset_t = kind = ev_class = None
     staged = False
     t_alert = t_takeover = t_stop = None
@@ -110,7 +115,8 @@ def analyse_run(run: list[dict]) -> dict:
                 if row["verdict"] == "OK":
                     out["attack_accepted"].append((t, row["sender"], row["signals"]))
         tm = r["telematics"]
-        if PHASES.index(state) >= 2 and t_ecall_req is None:
+        out["ecu_failed"] |= state == ECU_FAILED
+        if state in PHASES and PHASES.index(state) >= 2 and t_ecall_req is None:
             t_ecall_req = t
         if tm["state"] == "Acknowledged" and t_ecall_req is not None and not out["ecall"]:
             bearer = next((b for _, b, ok in reversed(tm["bearer_log"]) if ok), None)
@@ -133,7 +139,7 @@ def analyse_run(run: list[dict]) -> dict:
 def report(paths: list[Path]) -> dict:
     tot = {"normal_h": defaultdict(float), "false_alerts": Counter(), "false_stops": Counter(), "events": [],
            "attack": Counter(), "attack_accepted": [], "compute_ms": [], "overruns": 0, "ecall": [],
-           "bus": set(), "comms": set()}
+           "bus": set(), "comms": set(), "ecu_failed_runs": 0}
     sessions = []
     for p in paths:
         header, recs = load(p)
@@ -155,6 +161,7 @@ def report(paths: list[Path]) -> dict:
             tot["ecall"] += a["ecall"]
             tot["bus"] |= a["bus"]
             tot["comms"] |= a["comms"]
+            tot["ecu_failed_runs"] += a["ecu_failed"]
 
     def per_class_events(cls):
         ev = [e for e in tot["events"] if e["class"] == cls]
@@ -189,6 +196,7 @@ def report(paths: list[Path]) -> dict:
         "attacks": {"frames": int(sum(tot["attack"].values())), "rejected": int(rejected),
                     "by_verdict": dict(tot["attack"]), "accepted": tot["attack_accepted"]},
         "ecall": tot["ecall"],
+        "ecu_failed_runs": tot["ecu_failed_runs"],
         "cycle_ms": None if ms.size == 0 else {"n": int(ms.size), "median": round(float(np.median(ms)), 2),
                                                "p99": round(float(np.percentile(ms, 99)), 2),
                                                "max": round(float(ms.max()), 2), "deadline": 100,
@@ -214,6 +222,8 @@ def print_summary(r: dict) -> None:
     for e in r["ecall"]:
         print(f"emergency message: acknowledged {e['delivered_after_s']} s after the request, via {e['bearer']} "
               f"({e['psap']} centre, {e['attempts']} attempts)")
+    if r["ecu_failed_runs"]:
+        print(f"runs with the ECU failed silent (operator key H): {r['ecu_failed_runs']}")
     if r["cycle_ms"]:
         c = r["cycle_ms"]
         print(f"ECU cycle: median {c['median']} ms, p99 {c['p99']} ms, max {c['max']} ms of {c['deadline']} ms "

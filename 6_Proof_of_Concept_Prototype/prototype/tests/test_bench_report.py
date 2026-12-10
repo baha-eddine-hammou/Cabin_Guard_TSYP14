@@ -29,7 +29,13 @@ def _record(path: Path):
     run(30.0)                         # a second run after a reset
     e.submit("event", "syncope")
     run(60.0)
+    e.submit("reset")
+    run(5.0)
+    e.submit("fault", "ecu_hang")     # a third run with the ECU failed silent
+    run(5.0)
     e.close()
+    with path.open("a", encoding="utf-8") as f:
+        f.write('{"k": 1, "t": 0.')   # the dashboard stopped mid-write
 
 
 def test_bench_report_counts_events_attacks_false_alerts_and_timing(tmp_path):
@@ -51,4 +57,5 @@ def test_bench_report_counts_events_attacks_false_alerts_and_timing(tmp_path):
     assert r["by_class"]["LIVE"]["normal_hours"] == 0                  # nothing live: no bench numbers claimed
     out = tmp_path / "report.json"
     bench_report.Path(out).write_text(json.dumps(r))
-    assert json.loads(out.read_text())["sessions"][0]["runs"] == 2
+    assert json.loads(out.read_text())["sessions"][0]["runs"] == 3
+    assert r["ecu_failed_runs"] == 1
