@@ -3,7 +3,8 @@
 //
 // Plain C++ (no Arduino). The ESP32 bridge (hardware/can_bridge) plugs the TWAI
 // controller in through slcan::Port; the Linux simulator (hardware/sim) plugs in
-// a virtual bus. Supported: Sn, O, L, C, t/T/r/R, V, v, N, F, Z.
+// a virtual bus. Supported: Sn, O, L, C, t/T/r/R, V, v, N, F, Z, and E (not Lawicel:
+// the controller's state and error counters, for check_bridge.py).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -17,6 +18,8 @@ struct Port {
   virtual void close() = 0;
   virtual bool send(uint32_t id, bool ext, bool rtr, uint8_t dlc, const uint8_t *data) = 0;
   virtual void write(const char *s, size_t n) = 0;              // to the host
+  // One line "E...\r" describing the controller (state, error counters); false if unsupported.
+  virtual bool status(char *out, size_t n) { (void)out; (void)n; return false; }
   virtual ~Port() {}
 };
 
@@ -126,6 +129,7 @@ class Engine {
       case 'N': say("NCG01\r"); break;
       case 'F': say("F00\r"); break;
       case 'Z': ok(); break;
+      case 'E': { char b[96]; if (p_.status(b, sizeof b)) say(b); else err(); break; }
       default: err(); break;
     }
   }

@@ -65,6 +65,20 @@ struct TwaiPort : slcan::Port {
   }
 
   void write(const char *s, size_t n) override { Serial.write((const uint8_t *)s, n); }
+
+  // "E kbps=500 state=running tec=0 rec=0 txfail=0 buserr=0 arblost=0 rxmiss=0\r"
+  bool status(char *out, size_t n) override {
+    if (!running) { snprintf(out, n, "E kbps=%d state=closed\r", canwire::KBPS); return true; }
+    twai_status_info_t i;
+    if (twai_get_status_info(&i) != ESP_OK) return false;
+    const char *st = i.state == TWAI_STATE_RUNNING ? "running" : i.state == TWAI_STATE_BUS_OFF ? "busoff"
+                   : i.state == TWAI_STATE_RECOVERING ? "recovering" : "stopped";
+    snprintf(out, n, "E kbps=%d state=%s tec=%lu rec=%lu txfail=%lu buserr=%lu arblost=%lu rxmiss=%lu\r",
+             canwire::KBPS, st, (unsigned long)i.tx_error_counter, (unsigned long)i.rx_error_counter,
+             (unsigned long)i.tx_failed_count, (unsigned long)i.bus_error_count,
+             (unsigned long)i.arb_lost_count, (unsigned long)i.rx_missed_count);
+    return true;
+  }
 };
 
 static TwaiPort port;
