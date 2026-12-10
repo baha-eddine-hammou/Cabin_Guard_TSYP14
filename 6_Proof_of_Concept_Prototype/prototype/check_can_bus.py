@@ -62,10 +62,15 @@ def verdict(r: dict, single_wire: bool) -> tuple[bool, list[str]]:
                       "  3. a board still runs the transceiver firmware: upload the bench_single_wire builds",
                       "  4. the MCP2551 is still wired to GPIO25 or GPIO26: unplug it"]
         else:
-            lines += ["  1. CANH/CANL swapped or not joined between the two MCP2551",
-                      "  2. an MCP2551 on 3.3 V: set the extender jumper to 5V (VDD needs 5 V)",
-                      "  3. RXD not reaching GPIO26 through the 1 k / 2 k divider",
-                      "  4. a board runs the single-wire firmware: upload cabin_node / can_bridge"]
+            if st and st.get("tec", 0) >= 96 and st.get("rec", 0) < 8:
+                lines.append("  (the cabin node sends but gets no acknowledgement and hears nothing: "
+                             "the bridge's transceiver is not on the bus, or the bridge is not running can_bridge)")
+            lines += ["  1. CANH/CANL swapped or not joined between the two MCP2551 "
+                      "(both boards unplugged: about 60 Ohm between CANH and CANL)",
+                      "  2. the bridge board runs another build (can_selftest, single-wire): upload can_bridge",
+                      "  3. an MCP2551 without 5 V: its VDD goes to the extender's 5V pin, not a V pin "
+                      "(keep the jumper on 3V3 for the sensors)",
+                      "  4. RXD not reaching GPIO26 through its resistor divider"]
     elif a == 0 or b == 0:
         lines.append("  frames cross one way only: the board that cannot send does not see its own bits "
                      + ("(check that it runs the single-wire build)" if single_wire else "(check its RXD divider)"))
