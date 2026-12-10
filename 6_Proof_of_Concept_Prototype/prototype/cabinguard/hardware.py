@@ -489,6 +489,7 @@ class CanBus:
         while time.monotonic() < end:
             got += port.read(port.in_waiting or 1)
             for line in got.split(b"\r"):
+                line = line.lstrip(b"\a")       # a refused frame answers BEL with no line end
                 if line.startswith(b"E "):
                     return line.decode(errors="replace")
         return None

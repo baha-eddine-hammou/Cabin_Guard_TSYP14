@@ -129,7 +129,7 @@ class Engine {
       case 'N': say("NCG01\r"); break;
       case 'F': say("F00\r"); break;
       case 'Z': ok(); break;
-      case 'E': { char b[96]; if (p_.status(b, sizeof b)) say(b); else err(); break; }
+      case 'E': { char b[128]; if (p_.status(b, sizeof b)) say(b); else err(); break; }
       default: err(); break;
     }
   }
