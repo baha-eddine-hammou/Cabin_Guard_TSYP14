@@ -255,14 +255,20 @@ function renderDecision(r) {
     : `${d.candidate} held for ${d.persistence_s.toFixed(1)} of ${d.persistence_needed_s} s` + (!d.trigger ? ""
       : r.mrm.state === "NORMAL" || r.mrm.etiology === d.candidate ? ": confirmed" : ": no effect, the manoeuvre is already latched");
   const cls = d.shown_class;
-  $("llr").innerHTML = BRANCHES.map(([b, name, sensor]) => {
-    const l = d.branch_llr[b] ? d.branch_llr[b][cls] : null;
-    if (l == null) return `<div class="llr-row"><span>${name} <span class="muted">${sensor}</span></span><div class="llr-track"><div class="llr-zero"></div></div><span class="bar-val muted">off</span></div>`;
+  // both events side by side: a branch that speaks for one event only (the headrest IMU, seizure)
+  // must not look dead while the panel explains the other
+  const EV = ["Syncope", "Seizure"];
+  const cell = (b, c) => {
+    const l = d.branch_llr[b] ? d.branch_llr[b][c] : null;
+    if (l == null) return `<div class="llr-track"><div class="llr-zero"></div></div><span class="bar-val muted">off</span>`;
     const x = Math.max(-3, Math.min(3, l)), wpc = Math.abs(x) / 6 * 100, lpc = x >= 0 ? 50 : 50 - wpc;
-    return `<div class="llr-row"><span>${name} <span class="muted">${sensor}</span></span><div class="llr-track">
-      <div class="llr-fill" style="left:${lpc}%;width:${wpc}%;background:var(${CLASS_VAR[cls]})"></div><div class="llr-zero"></div></div>
-      <span class="bar-val">${l >= 0 ? "+" : ""}${l.toFixed(1)}</span></div>`;
-  }).join("") + `<div class="muted llr-note" style="font-size:12px">bars show evidence for ${cls}; right = for, left = against</div>`;
+    return `<div class="llr-track${c === cls ? "" : " dim"}"><div class="llr-fill" style="left:${lpc}%;width:${wpc}%;background:var(${CLASS_VAR[c]})"></div><div class="llr-zero"></div></div>
+      <span class="bar-val">${l >= 0 ? "+" : ""}${l.toFixed(1)}</span>`;
+  };
+  $("llr").innerHTML = `<div class="llr-row llr-head"><span></span>${EV.map((c) => `<span class="${c === cls ? "" : "muted"}">${c}</span><span></span>`).join("")}</div>` +
+    BRANCHES.map(([b, name, sensor]) =>
+      `<div class="llr-row"><span>${name} <span class="muted">${sensor}</span></span>${EV.map((c) => cell(b, c)).join("")}</div>`).join("") +
+    `<div class="muted llr-note" style="font-size:12px">right = for that event, left = against; the agreement line explains ${cls}</div>`;
   const agree = d.corroborating_by_class[cls] || [];
   $("corro").innerHTML = `Physical sensors agreeing on ${cls}: <span class="ok">${agree.length ? agree.join(", ") : "none"}</span> (${agree.length} of 3; a manoeuvre needs 2)`;
   let al = "";
