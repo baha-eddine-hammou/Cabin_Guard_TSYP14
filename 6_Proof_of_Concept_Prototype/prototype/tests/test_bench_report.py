@@ -38,9 +38,22 @@ def _record(path: Path):
         f.write('{"k": 1, "t": 0.')   # the dashboard stopped mid-write
 
 
+def _add_unmatched_genuine_frame(path: Path):
+    """A genuine frame that arrived late and was not matched to the dashboard's own sends."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith('{"k"') and '"can": [{' in line:
+            d = json.loads(line)
+            d["can"].append(dict(d["can"][0], sender="BUS (other node)", verdict="OK"))
+            lines[i] = json.dumps(d)
+            break
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def test_bench_report_counts_events_attacks_false_alerts_and_timing(tmp_path):
     session = tmp_path / "session.jsonl"
     _record(session)
+    _add_unmatched_genuine_frame(session)
     r = bench_report.report([session])
     syn = r["by_class"]["SYNTHETIC"]
     assert syn["false_alerts"] == 0 and syn["false_stops"] == 0 and syn["normal_hours"] > 0.02
@@ -51,7 +64,8 @@ def test_bench_report_counts_events_attacks_false_alerts_and_timing(tmp_path):
     assert not ev["seizure"]["alerted_before_onset"]
     assert syn["events"]["seizure"]["detected"] == 1 and syn["events"]["syncope"]["n"] == 1
     assert r["attacks"]["frames"] >= 20 and r["attacks"]["rejected"] == r["attacks"]["frames"]
-    assert r["attacks"]["accepted"] == []
+    assert r["attacks"]["accepted"] == []                               # the late genuine frame is no attack
+    assert r["unmatched_frames"]["by_verdict"] == {"OK": 1}
     assert r["ecall"] and r["ecall"][0]["psap"] == "simulated"
     assert r["cycle_ms"]["n"] > 1500 and r["cycle_ms"]["median"] < 100
     assert r["by_class"]["LIVE"]["normal_hours"] == 0                  # nothing live: no bench numbers claimed
@@ -59,3 +73,24 @@ def test_bench_report_counts_events_attacks_false_alerts_and_timing(tmp_path):
     bench_report.Path(out).write_text(json.dumps(r))
     assert json.loads(out.read_text())["sessions"][0]["runs"] == 3
     assert r["ecu_failed_runs"] == 1
+
+
+def _cycle(k, state, idle_s, camera_ok):
+    live = {"class": "LIVE"}
+    return {"k": k, "t": k * 0.1, "mrm": {"state": state, "etiology": "Unknown"},
+            "provenance": {"channels": {c: live for c in ("pulse", "face", "imu", "seat", "wheel")},
+                           "injected": [], "bus": "REAL CAN", "comms": "REAL IP"},
+            "ecu": {"compute_ms": 5.0, "overruns": 0}, "event": {"kind": None, "onset_in_s": None},
+            "can": [], "telematics": {"state": "Idle", "bearer_log": [], "attempts": 0},
+            "unresponsive": {"idle_s": idle_s, "needed_s": 10.0},
+            "health": {"camera": camera_ok, "imu": True, "seat": True}}
+
+
+def test_bench_report_names_the_cause_of_a_false_alert():
+    run = [_cycle(1, "NORMAL", 9.9, False), _cycle(2, "PHASE_1_PRE_ALERT", 10.0, False)]
+    a = bench_report.analyse_run(run)
+    assert a["alerts"]["LIVE"] == 1
+    (fa,) = a["false_alert_detail"]
+    assert fa["cause"].startswith("unresponsive driver") and fa["sensors_lost"] == ["camera"]
+    run = [_cycle(1, "NORMAL", 0.0, True), _cycle(2, "PHASE_1_PRE_ALERT", 0.0, True)]
+    assert bench_report.analyse_run(run)["false_alert_detail"][0]["cause"] == "detection"

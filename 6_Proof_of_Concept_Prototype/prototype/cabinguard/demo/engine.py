@@ -94,7 +94,9 @@ class WireTapBus:
         self.cycle: list[tuple[int, bytes, str]] = []
         self.inbox: list[tuple[int, bytes]] = []
         self.frames: list = []
-        self._sent: deque = deque(maxlen=64)      # recent (arb, data, sender), to label late arrivals too
+        # recent (arb, data, sender), to label late arrivals too: long enough for a backlog of several
+        # seconds (a bus that comes up late delivers its queued frames in one burst)
+        self._sent: deque = deque(maxlen=1024)
         rx.drain()                                 # whatever was on the wire before this session
 
     def send(self, arb_id: int, data: bytes, sender: str = "ECU") -> None:
