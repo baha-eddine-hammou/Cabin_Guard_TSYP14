@@ -23,6 +23,7 @@ static const int PIN_TX = 25;
 static const int PIN_H = 34;
 static const int PIN_L = 35;
 static const int MOVE_MV = 150;   // a line that moves less than this on a dominant bit counts as still
+static const int TOP_MV = 3050;   // the ADC tops out near 3.1 V: a reading at or above this is "3.1 V or more"
 
 static int recessive_mv(int pin) {
   long s = 0;
@@ -63,6 +64,10 @@ void loop() {
     Serial.println("-> both lines read about 0 V: the GPIO34/35 wires are not in the CANH/CANL lines, or the module has no 5 V");
   else if (dh > MOVE_MV && dl < -MOVE_MV)
     Serial.println("-> CANH rises, CANL falls: BOTH JOINTS GOOD, the module drives the bus");
+  else if (hd >= TOP_MV && dl < -MOVE_MV)
+    // CANH sits at the top of the ADC range, so its rise cannot be seen; with an open CANH joint
+    // the 120 ohm would pull it down along with CANL instead.
+    Serial.println("-> CANL falls and CANH stays at the top (3.1 V or more) instead of following it: BOTH JOINTS GOOD");
   else if (dh < -MOVE_MV && dl < -MOVE_MV)
     Serial.println("-> both lines fall together: the CANH joint (or its 100 ohm resistor) is OPEN");
   else if (dh > MOVE_MV && dl > MOVE_MV)
