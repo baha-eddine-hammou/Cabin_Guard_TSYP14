@@ -190,6 +190,7 @@ class VehicleSide:
         self._acks_seen = 0
         self.rng = random.Random(self.seed)
         self._mec_submitted = False
+        self._mec_etiology: str | None = None    # the cause the last message carried
 
     def step(self, t: float, bus: Bus, ecu: CabinGuardECU, driver_brake: bool = False,
              driver_torque_nm: float | None = None):
@@ -212,16 +213,13 @@ class VehicleSide:
             self.lateral_m += max(-limit, min(limit, vy)) * config.FUSION_DT
             self.lateral_m = max(ROAD_RIGHT_M, min(ROAD_LEFT_M, self.lateral_m))
         if g.ecall_requested and not self._mec_submitted:
-            d = ecu.decision
-            etiology = ecu.controller.confirmed_etiology if not ecu.failed else "Unspecified"
-            card = getattr(ecu, "features", None) and ecu.features.cardiac
-            hr = card.hr_bpm if card else None
-            mec = MEC(etiology, d.top_confidence if d else 0.0,
-                      int(1000 * (t - (ecu.event_t or t))), _sensor_names(d), hr,
-                      self.signer.next_seq(), int(time.time()))
-            self.sealed_mec = seal_for_psap(self.signer.sign(mec), self.psap_public)
-            self.notifier.submit(self.sealed_mec, t)
+            self._submit_mec(t, ecu)
             self._mec_submitted = True
+        elif (self._mec_submitted and self._mec_etiology == "Unknown" and not ecu.failed
+              and ecu.controller.confirmed_etiology not in ("Unknown", "None")):
+            # an unresponsive-driver eCall went out without a cause; detection has named it since:
+            # the centre gets a second, newer message with the cause
+            self._submit_mec(t, ecu)
         if g.phase >= 3 and not self.denm_sent:
             self.denm_sent.append(build_denm(0x5A88B1, self.speed_ms * 3.6, self.signer))
         self.notifier.step(t, self.rng, self._deliver)
@@ -231,6 +229,18 @@ class VehicleSide:
                                              tuple(ack["sensors_ok"]), ack["hr_bpm"], ack["seq"], ack["timestamp"]))
             self._acks_seen = len(self.remote.acks)
         return g
+
+    def _submit_mec(self, t: float, ecu: CabinGuardECU) -> None:
+        d = ecu.decision
+        etiology = ecu.controller.confirmed_etiology if not ecu.failed else "Unspecified"
+        card = getattr(ecu, "features", None) and ecu.features.cardiac
+        hr = card.hr_bpm if card else None
+        mec = MEC(etiology, d.top_confidence if d else 0.0,
+                  int(1000 * (t - (ecu.event_t or t))), _sensor_names(d), hr,
+                  self.signer.next_seq(), int(time.time()))
+        self.sealed_mec = seal_for_psap(self.signer.sign(mec), self.psap_public)
+        self.notifier.submit(self.sealed_mec, t)
+        self._mec_etiology = etiology
 
     def _deliver(self, sealed: bytes) -> bool:
         mec = self.psap.receive(sealed, int(time.time()))

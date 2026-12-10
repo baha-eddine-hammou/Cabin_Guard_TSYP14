@@ -6,6 +6,7 @@ import pytest
 
 from cabinguard.demo.engine import DemoEngine, to_json
 from cabinguard.demo.runner import PHASE_CUES, SCRIPT, DemoRunner
+from cabinguard.motion_features import clonic_waveform
 
 
 def run(engine, t, seconds):
@@ -300,3 +301,40 @@ def test_live_steering_knob_steers_the_car_within_the_road():
     node.torque_nm = 5.0                               # back to the left
     rec, t = run(e, t, 20.0)
     assert 0.0 < rec["vehicle"]["lateral_m"] <= 0.8    # stops at the left road edge
+
+
+class NoFaceCamera:
+    """A webcam running with nobody in the picture: the camera channel counts as lost."""
+
+    def fill(self, snap):
+        snap.camera_t, snap.face_detected, snap.optical_snr_db = snap.t, False, -30.0
+        snap.ear = snap.pitch_deg = None
+        snap.new_beats = []
+
+
+class ShakeNode(KnobNode):
+    """KnobNode whose headrest can shake (clonic jerks) and whose rim grip the test sets."""
+
+    def __init__(self):
+        super().__init__()
+        self.shake, self.rng = False, np.random.default_rng(3)
+
+    def fill(self, snap):
+        super().fill(snap)
+        w = np.tile([0.0, 0.0, 1.0], (200, 1)) + self.rng.normal(0, 0.003, (200, 3))
+        if self.shake:
+            w += clonic_waveform(2.0, 100.0, 0.6, 0.12, 0.0, self.rng)
+            snap.grip = "CLENCHED"
+        snap.imu_window_g = w
+
+
+def test_unresponsive_ecall_is_followed_by_the_confirmed_cause():
+    node = ShakeNode()
+    e = DemoEngine(camera=NoFaceCamera(), node=node)
+    rec, t = run(e, 100.0, 16.0)                      # out of the picture, knob untouched: unresponsive path
+    assert rec["mrm"]["state"] != "NORMAL" and rec["mrm"]["etiology"] == "Unknown"
+    assert [m.etiology for m in e.vehicle.received_mec] == ["Unspecified"]
+    node.shake = True                                 # the seizure shows on the headrest and the rim
+    rec, t = run(e, t, 15.0)
+    assert rec["mrm"]["etiology"] == "Seizure"
+    assert [m.etiology for m in e.vehicle.received_mec] == ["Unspecified", "Seizure"]
