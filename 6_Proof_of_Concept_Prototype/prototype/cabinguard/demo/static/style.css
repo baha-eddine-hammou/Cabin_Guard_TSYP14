@@ -101,10 +101,12 @@ body {
 .bar-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 0 4px 4px 0; }
 .bar-gamma { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); }
 .bar-val { text-align: right; font-variant-numeric: tabular-nums; }
-.llr-row { display: grid; grid-template-columns: 168px 1fr 48px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; white-space: nowrap; }
+.llr-row { display: grid; grid-template-columns: 150px 1fr 40px 1fr 40px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; white-space: nowrap; }
 .llr-track { position: relative; height: 14px; background: var(--surface-2); border-radius: 4px; }
 .llr-zero { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
 .llr-fill { position: absolute; top: 0; bottom: 0; }
+.llr-track.dim { opacity: .55; }
+.llr-head { font-size: 12px; font-weight: 600; margin-bottom: 0; }
 .persist { margin: 6px 0 2px; }
 .persist-label { font-size: 13px; color: var(--text-2); }
 .persist-bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
@@ -158,7 +160,7 @@ button.danger { border-color: var(--critical); }
   .subhead { margin: 4px 0 2px; }
   .bar-row { margin: 1px 0; font-size: 13px; }
   .bar-track { height: 14px; }
-  .llr-row { margin: 1px 0; font-size: 12px; grid-template-columns: 150px 1fr 40px; }
+  .llr-row { margin: 1px 0; font-size: 12px; grid-template-columns: 130px 1fr 36px 1fr 36px; }
   .llr-track { height: 11px; }
   .llr-note, .brand .sub, #ecall .hex { display: none; }
   .chip { font-size: 12px; padding: 1px 8px; }
