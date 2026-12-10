@@ -47,6 +47,8 @@ body {
 .chip b { color: var(--text); font-weight: 600; margin-right: 4px; }
 .chip.live { border-color: var(--text); color: var(--text); }
 .chip.live::before { content: "\25CF "; color: var(--good); }
+.chip.live.lost { border-color: var(--critical); }
+.chip.live.lost::before { color: var(--critical); }
 .chip.synthetic::before { content: "\25CC "; }
 .chip.injected { border-color: var(--critical); color: var(--text); }
 .chip.injected::before { content: "\26A1 "; }
