@@ -214,6 +214,7 @@ class RemotePSAPLink:
         self._lock = threading.Lock()
         self._inflight: bytes | None = None
         self._results: dict[bytes, bool] = {}
+        self._signer_pem: bytes | None = None
 
     def _request(self, path: str, data: bytes | None = None, ctype: str = "application/octet-stream") -> bytes:
         req = urllib.request.Request(self.url + path, data=data, method="POST" if data is not None else "GET",
@@ -231,6 +232,7 @@ class RemotePSAPLink:
     def register(self, signer_public: ec.EllipticCurvePublicKey) -> None:
         """Make the vehicle's pseudonymous signing key trusted (in a deployment: a PKI certificate)."""
         pem = signer_public.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        self._signer_pem = pem
         self._request("/register", pem, "application/x-pem-file")
 
     def __call__(self, payload: bytes) -> bool | None:
@@ -245,6 +247,10 @@ class RemotePSAPLink:
     def _post(self, payload: bytes) -> None:
         ok, ack = False, None
         try:
+            if self._signer_pem is not None:
+                # the key travels with every attempt, as a certificate does in an ITS security header,
+                # so a centre that restarted (and forgot the vehicle) still verifies the retried message
+                self._request("/register", self._signer_pem, "application/x-pem-file")
             ack = json.loads(self._request("/mec", payload))
             ok = bool(ack.get("ok"))
         except (OSError, ValueError):

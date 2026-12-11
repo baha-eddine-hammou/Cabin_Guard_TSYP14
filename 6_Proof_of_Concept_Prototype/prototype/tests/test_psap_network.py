@@ -103,3 +103,38 @@ def test_centre_rejects_a_tampered_message(psap):
         urllib.request.urlopen(req, timeout=2)
     assert err.value.code == 422 and json.loads(err.value.read())["reason"] == "decrypt"
     assert _incidents(psap)["rejected"]["decrypt"] == 1
+
+
+def _serve(key_path, port):
+    server = uvicorn.Server(uvicorn.Config(create_app(key_path), host="127.0.0.1", port=port, log_level="error"))
+    th = threading.Thread(target=server.run, daemon=True)
+    th.start()
+    url = f"http://127.0.0.1:{port}"
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            urllib.request.urlopen(url + "/key", timeout=0.5)
+            return server, th, url
+        except OSError:
+            time.sleep(0.05)
+    raise RuntimeError("centre did not start")
+
+
+def test_centre_restart_during_an_outage_still_accepts_the_queued_message(tmp_path):
+    key, port = tmp_path / "psap_key.pem", _free_port()
+    server, th, url = _serve(key, port)
+    e = DemoEngine(psap_url=url)
+    server.should_exit = True                                       # the centre goes down (Ctrl+C on run_psap.py)
+    th.join(timeout=5)
+    e.submit("event", "syncope")
+    rec, t = _run_until(e, 100.0, lambda r: r["telematics"]["state"] == "Queued", 120.0)
+    assert rec["telematics"]["state"] == "Queued"
+    server, th, url = _serve(key, port)                             # restarted: same key file, no vehicles known
+    try:
+        assert _incidents(url)["vehicles"] == 0
+        rec, t = _run_until(e, t, lambda r: r["telematics"]["state"] == "Acknowledged", 40.0)
+        assert rec["telematics"]["state"] == "Acknowledged"
+        assert [i["etiology"] for i in _incidents(url)["incidents"]] == ["Syncope"]
+    finally:
+        server.should_exit = True
+        th.join(timeout=5)
