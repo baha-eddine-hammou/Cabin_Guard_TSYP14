@@ -138,3 +138,24 @@ def test_centre_restart_during_an_outage_still_accepts_the_queued_message(tmp_pa
     finally:
         server.should_exit = True
         th.join(timeout=5)
+
+
+def test_reset_while_the_centre_is_down_keeps_the_dashboard_running(tmp_path):
+    key, port = tmp_path / "psap_key.pem", _free_port()
+    server, th, url = _serve(key, port)
+    e = DemoEngine(psap_url=url)
+    server.should_exit = True                                       # centre stopped, then the operator presses Esc
+    th.join(timeout=5)
+    e.submit("reset")
+    rec, t = _run_until(e, 100.0, lambda r: False, 0.5)
+    assert rec["k"] >= 1 and rec["telematics"]["psap"] == "remote"
+    e.submit("event", "syncope")
+    rec, t = _run_until(e, t, lambda r: r["telematics"]["state"] == "Queued", 120.0)
+    assert rec["telematics"]["state"] == "Queued"
+    server, th, url = _serve(key, port)
+    try:
+        rec, t = _run_until(e, t, lambda r: r["telematics"]["state"] == "Acknowledged", 40.0)
+        assert rec["telematics"]["state"] == "Acknowledged"
+    finally:
+        server.should_exit = True
+        th.join(timeout=5)
