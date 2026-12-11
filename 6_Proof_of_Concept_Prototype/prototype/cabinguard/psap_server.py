@@ -98,40 +98,77 @@ PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Emergency centre</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--text:#14171c;--muted:#5d6673;--line:#d9dee5;--alert:#c62828;--ok:#2e7d32}
-@media (prefers-color-scheme:dark){:root{--bg:#101318;--card:#1a1f27;--text:#e9edf2;--muted:#9aa4b2;--line:#2b323d;--alert:#ff6b6b;--ok:#6fcf73}}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:760px;margin:0 auto;padding:16px}
-h1{font-size:20px;margin:4px 0 2px}.muted{color:var(--muted);font-size:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
-.card.new{border:2px solid var(--alert)}
-.big{font-size:26px;font-weight:700;color:var(--alert);margin:0 0 6px}
-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:10px 0}dt{color:var(--muted)}dd{margin:0}
-.guide{background:color-mix(in srgb,var(--alert) 10%,transparent);border-radius:8px;padding:10px 12px;margin-top:8px}
-.ok{color:var(--ok)}
-</style></head><body><main>
-<h1>CabinGuard emergency centre</h1>
-<div class="muted" id="status">waiting for vehicles…</div>
-<div id="list"></div>
-</main><script>
-const NAMES={Syncope:"Cardiac syncope suspected",Seizure:"Convulsive seizure suspected",Unspecified:"Unresponsive driver, cause unknown"};
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--text:#0f1b2d;--muted:#5b6778;--line:#dde3ea;
+--alert:#c62828;--alert-bg:#fdecec;--ok:#1b7f3b;--ok-bg:#e6f4ea;--accent:#0b5cad;--accent-bg:#e7f0fb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:#0f1b2d;color:#fff;padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+header .sub{color:#a9b7c9;font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:600}
+.pill.on{background:#16a34a;color:#fff}.pill.off{background:#b45309;color:#fff}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.stats{margin-left:auto;display:flex;gap:18px;font-size:13px;color:#d6dfeb}.stats b{color:#fff;font-size:15px}
+main{max-width:980px;margin:0 auto;padding:20px 16px}
+.empty{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:40px;text-align:center;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--alert);border-radius:14px;padding:18px 20px;margin:0 0 16px;box-shadow:0 1px 2px rgba(15,27,45,.06)}
+.card.old{border-left-color:#9aa6b6;opacity:.85}
+.top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.big{font-size:24px;font-weight:750;color:var(--alert);margin:0}
+.card.old .big{color:var(--text)}
+.badge{background:var(--alert);color:#fff;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;letter-spacing:.5px}
+.time{margin-left:auto;color:var(--muted);font-size:13px}
+.checks{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.chk{background:var(--ok-bg);color:var(--ok);border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tile{background:var(--bg);border-radius:10px;padding:10px 12px}
+.tile .k{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.tile .v{font-size:20px;font-weight:700;margin-top:2px}
+.tile .v.small{font-size:14px;font-weight:600}
+.guide{background:var(--alert-bg);border-radius:10px;padding:12px 14px;margin-top:14px}
+.guide b{color:var(--alert)}
+.priv{margin-top:12px;background:var(--accent-bg);color:#123a66;border-radius:10px;padding:10px 14px;font-size:13.5px}
+.priv b{color:var(--accent)}
+.foot{color:var(--muted);font-size:12.5px;margin-top:10px}
+@media (max-width:640px){header{padding:12px 16px;gap:10px}header h1{font-size:17px}header .sub{font-size:12px}.stats{margin-left:0;gap:12px}main{padding:12px 10px}.card{padding:14px 14px;border-left-width:5px}.big{font-size:20px}.time{margin-left:0;width:100%;font-size:12px}.checks{gap:5px;margin:8px 0 10px}.chk{font-size:11px;padding:2px 8px}.tiles{grid-template-columns:repeat(2,1fr);gap:8px}.tile{padding:8px 10px}.tile .v{font-size:18px}.tile .v.small{font-size:13px}.guide,.priv{padding:10px 12px;font-size:13.5px;margin-top:10px}}
+</style></head><body>
+<header><div><h1>CabinGuard &middot; Emergency centre</h1><div class="sub">Medical messages from vehicles, verified and decrypted on arrival</div></div>
+<span class="pill on" id="conn"><span class="dot"></span>Online</span>
+<div class="stats"><span><b id="nveh">0</b> <span id="lveh">vehicles</span></span><span><b id="nmsg">0</b> <span id="lmsg">messages</span></span><span><b id="nrej">0</b> rejected</span></div></header>
+<main><div id="list"><div class="empty">Waiting for an emergency message&hellip;</div></div></main>
+<script>
+const NAMES={Syncope:"Cardiac syncope suspected",Seizure:"Convulsive seizure suspected",
+  Unspecified:"Unresponsive driver, cause unknown",Unknown:"Unresponsive driver, cause unknown"};
 let seen=0;
+function hr(m){return m.hr_bpm==null?"unknown":m.hr_bpm===0?"no pulse":Math.round(m.hr_bpm)+" bpm";}
 async function tick(){
+  const conn=document.getElementById("conn");
   try{
     const r=await (await fetch("/incidents",{cache:"no-store"})).json();
-    const rej=Object.entries(r.rejected).filter(([,v])=>v>0).map(([k,v])=>`${k} ${v}`).join(", ")||"none";
-    document.getElementById("status").textContent=`${r.vehicles} vehicle(s) registered · ${r.incidents.length} emergency message(s) · rejected: ${rej}`;
-    document.getElementById("list").innerHTML=r.incidents.map((m,i)=>`<div class="card ${i===0&&r.incidents.length>seen?'new':''}">
-      <div class="big">${NAMES[m.etiology]||m.etiology}</div>
-      <div class="muted">received ${m.received_at} · signature, freshness and replay checks passed · ${m.sealed_bytes} B sealed (ECIES)</div>
+    conn.className="pill on";conn.innerHTML='<span class="dot"></span>Online';
+    const rej=Object.values(r.rejected).reduce((a,b)=>a+b,0);
+    document.getElementById("nveh").textContent=r.vehicles;
+    document.getElementById("nmsg").textContent=r.incidents.length;
+    document.getElementById("nrej").textContent=rej;
+    document.getElementById("lveh").textContent=r.vehicles===1?"vehicle":"vehicles";
+    document.getElementById("lmsg").textContent=r.incidents.length===1?"message":"messages";
+    if(!r.incidents.length)return;
+    const fresh=r.incidents.length>seen;
+    document.getElementById("list").innerHTML=r.incidents.map((m,i)=>`<div class="card ${i===0?'':'old'}">
+      <div class="top"><p class="big">${NAMES[m.etiology]||m.etiology}</p>${i===0&&fresh?'<span class="badge">NEW</span>':''}
+        <span class="time">received ${m.received_at} &middot; message no. ${m.seq}</span></div>
+      <div class="checks"><span class="chk">&#10003; Signature verified (ECDSA P-256)</span><span class="chk">&#10003; Fresh, not a replay</span>
+        <span class="chk">&#10003; Decrypted (ECIES), ${m.sealed_bytes} B</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="k">Confidence</div><div class="v">${Math.round(m.confidence*100)} %</div></div>
+        <div class="tile"><div class="k">Heart rate</div><div class="v">${hr(m)}</div></div>
+        <div class="tile"><div class="k">Sent after alert</div><div class="v">${(m.latency_ms/1000).toFixed(1)} s</div></div>
+        <div class="tile"><div class="k">Sensors working</div><div class="v small">${m.sensors_ok.join(", ")||"none"}</div></div>
+      </div>
       <div class="guide"><b>Dispatch:</b> ${m.guidance}</div>
-      <dl><dt>Confidence</dt><dd>${Math.round(m.confidence*100)} %</dd>
-      <dt>Heart rate</dt><dd>${m.hr_bpm==null?"unknown":m.hr_bpm===0?"no pulse":Math.round(m.hr_bpm)+" bpm"}</dd>
-      <dt>Sent</dt><dd>${(m.latency_ms/1000).toFixed(1)} s after the first in-car alert</dd>
-      <dt>Sensors working</dt><dd>${m.sensors_ok.join(", ")||"none"}</dd>
-      <dt>Message no.</dt><dd>${m.seq}</dd>
-      <dt>Not included</dt><dd>${m.not_included.join("; ")}</dd></dl></div>`).join("");
-  }catch(e){document.getElementById("status").textContent="connection to the centre lost, retrying…";}
+      <div class="priv"><b>Not in the message:</b> ${m.not_included.join("; ")}</div></div>`).join("");
+    seen=r.incidents.length;
+  }catch(e){conn.className="pill off";conn.innerHTML='<span class="dot"></span>Connection lost, retrying';}
 }
 setInterval(tick,1000);tick();
 </script></body></html>
