@@ -328,7 +328,7 @@ function renderCan(r) {
   });
   rejects = rejects.slice(0, 40);
   const c = r.counters;
-  $("counters").innerHTML = `MAC failures <b>${c.mac}</b> replays <b>${c.replay}</b> wrong ID <b>${c.data_id}</b> implausible <b>${c.implausible}</b>`;
+  $("counters").innerHTML = `MAC failures (forged, tampered, replayed) <b>${c.mac}</b> freshness gap <b>${c.replay}</b> wrong ID <b>${c.data_id}</b> implausible <b>${c.implausible}</b>`;
   $("rejects").innerHTML = rejects.slice(0, 12).map((x) =>
     `<li><span>${x.t.toFixed(1)} s</span><span>${x.id}</span><span class="verdict">${x.verdict}</span><span class="why">${x.sender}: ${x.why || x.signals}</span></li>`).join("")
     || `<li><span class="muted">none</span></li>`;

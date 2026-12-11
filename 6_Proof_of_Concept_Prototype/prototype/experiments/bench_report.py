@@ -75,11 +75,12 @@ def analyse_run(run: list[dict]) -> dict:
     dt = 0.1
     out = {"normal_s": Counter(), "alerts": Counter(), "stops": Counter(), "events": [], "attack": Counter(),
            "attack_accepted": [], "compute_ms": [], "overruns": 0, "ecall": [], "bus": set(), "comms": set(),
-           "ecu_failed": False, "foreign": Counter(), "false_alert_detail": []}
+           "ecu_failed": False, "foreign": Counter(), "false_alert_detail": [], "attack_by_kind": defaultdict(Counter)}
     onset_t = kind = ev_class = None
     staged = False
     t_alert = t_takeover = t_stop = None
     t_ecall_req = None
+    queued = False                    # the emergency message waited in the queue (every bearer failed) before delivery
     pre_onset_alert = False
     prev_state = "NORMAL"
     for r in run:
@@ -125,16 +126,21 @@ def analyse_run(run: list[dict]) -> dict:
                     out["foreign"][row["verdict"]] += 1
                 continue
             out["attack"][row["verdict"]] += 1
+            # the key the operator pressed (a replayed frame is rejected by its MAC: only 8 freshness bits travel)
+            attack_kind = next((x.split(":", 1)[1] for x in injected if x.startswith("attack:")), "unlabelled")
+            out["attack_by_kind"][attack_kind][row["verdict"]] += 1
             if row["verdict"] == "OK":
                 out["attack_accepted"].append((t, row["sender"], row["signals"]))
         tm = r["telematics"]
         out["ecu_failed"] |= state == ECU_FAILED
         if state in PHASES and PHASES.index(state) >= 2 and t_ecall_req is None:
             t_ecall_req = t
+        queued |= tm["state"] == "Queued"
         if tm["state"] == "Acknowledged" and t_ecall_req is not None and not out["ecall"]:
             bearer = next((b for _, b, ok in reversed(tm["bearer_log"]) if ok), None)
             out["ecall"].append({"delivered_after_s": round(t - t_ecall_req, 1), "bearer": bearer,
-                                 "attempts": tm["attempts"], "psap": tm.get("psap", "simulated")})
+                                 "attempts": tm["attempts"], "psap": tm.get("psap", "simulated"),
+                                 "failed_attempts": sum(not ok for _, _, ok in tm["bearer_log"]), "queued": queued})
         prev_state = state
     if kind:
         out["events"].append({
@@ -153,7 +159,7 @@ def report(paths: list[Path]) -> dict:
     tot = {"normal_h": defaultdict(float), "false_alerts": Counter(), "false_stops": Counter(), "events": [],
            "attack": Counter(), "attack_accepted": [], "compute_ms": [], "overruns": 0, "ecall": [],
            "bus": set(), "comms": set(), "ecu_failed_runs": 0,
-           "foreign": Counter(), "false_alert_detail": []}
+           "foreign": Counter(), "false_alert_detail": [], "attack_by_kind": defaultdict(Counter)}
     sessions = []
     for p in paths:
         header, recs = load(p)
@@ -169,6 +175,8 @@ def report(paths: list[Path]) -> dict:
             tot["false_stops"].update(a["stops"])
             tot["events"] += a["events"]
             tot["attack"].update(a["attack"])
+            for k, c in a["attack_by_kind"].items():
+                tot["attack_by_kind"][k].update(c)
             tot["foreign"].update(a["foreign"])
             tot["false_alert_detail"] += a["false_alert_detail"]
             tot["attack_accepted"] += a["attack_accepted"]
@@ -211,7 +219,8 @@ def report(paths: list[Path]) -> dict:
         "events": tot["events"],
         "false_alert_detail": tot["false_alert_detail"],
         "attacks": {"frames": int(sum(tot["attack"].values())), "rejected": int(rejected),
-                    "by_verdict": dict(tot["attack"]), "accepted": tot["attack_accepted"]},
+                    "by_verdict": dict(tot["attack"]), "accepted": tot["attack_accepted"],
+                    "by_kind": {k: dict(c) for k, c in sorted(tot["attack_by_kind"].items())}},
         "unmatched_frames": {"note": "received on the bus but not matched to a frame this dashboard sent "
                                      "(e.g. genuine frames delivered late in a burst); not attack frames",
                              "by_verdict": dict(tot["foreign"])},
@@ -242,12 +251,15 @@ def print_summary(r: dict) -> None:
     if a["frames"]:
         print(f"\nattack frames on the bus: {a['frames']}, rejected {a['rejected']} ({a['by_verdict']}), "
               f"accepted {len(a['accepted'])}")
+        for k, c in a["by_kind"].items():
+            print(f"   {k}: {sum(c.values())} frames, {c}")
     u = r["unmatched_frames"]["by_verdict"]
     if u:
         print(f"frames on the bus not matched to this dashboard's sends (not attacks): {sum(u.values())} {u}")
     for e in r["ecall"]:
         print(f"emergency message: acknowledged {e['delivered_after_s']} s after the request, via {e['bearer']} "
-              f"({e['psap']} centre, {e['attempts']} attempts)")
+              f"({e['psap']} centre, {e['failed_attempts']} failed attempts"
+              + (", queued during an outage first)" if e["queued"] else ")"))
     if r["ecu_failed_runs"]:
         print(f"runs with the ECU failed silent (operator key H): {r['ecu_failed_runs']}")
     if r["cycle_ms"]:

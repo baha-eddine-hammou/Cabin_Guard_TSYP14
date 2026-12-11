@@ -222,18 +222,27 @@ class RemotePSAPLink:
         with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
             return r.read()
 
+    _known_keys: dict = {}     # centre URL -> its public key, as provisioned once: a reset during an outage reuses it
+
     def fetch_key(self) -> ec.EllipticCurvePublicKey:
         """The emergency centre's public key (in a deployment: provisioned, not fetched)."""
         try:
-            return serialization.load_pem_public_key(self._request("/key"))
+            key = serialization.load_pem_public_key(self._request("/key"))
         except OSError as e:
+            if self.url in RemotePSAPLink._known_keys:
+                return RemotePSAPLink._known_keys[self.url]
             raise ConnectionError(f"emergency centre not reachable at {self.url} ({e}); start run_psap.py there") from e
+        RemotePSAPLink._known_keys[self.url] = key
+        return key
 
     def register(self, signer_public: ec.EllipticCurvePublicKey) -> None:
         """Make the vehicle's pseudonymous signing key trusted (in a deployment: a PKI certificate)."""
         pem = signer_public.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
         self._signer_pem = pem
-        self._request("/register", pem, "application/x-pem-file")
+        try:
+            self._request("/register", pem, "application/x-pem-file")
+        except OSError:
+            pass                   # the centre is down: the key is sent again with every delivery attempt
 
     def __call__(self, payload: bytes) -> bool | None:
         with self._lock:
