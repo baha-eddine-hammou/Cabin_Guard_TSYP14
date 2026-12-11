@@ -18,7 +18,7 @@ checker cannot see".
   spec says "as applicable": Abstract, Introduction and Motivation, Related
   Work, Problem Definition, System Architecture, Detection Methodology, Safety
   and Fault Handling, Cybersecurity and Threat Model, Evaluation Methodology,
-  Results, Conclusion, References.
+  Results, Discussion and Limitations (Phase 2 spec), Conclusion, References.
 - Every quantitative claim names its evidence class: synthetic simulation,
   public dataset (named), or literature value (cited). Nothing synthetic is
   reported as clinical or vehicle performance.
