@@ -169,8 +169,18 @@ def bench() -> dict[str, str]:
     m["BenchMacFail"] = str(a["by_verdict"].get("MAC_FAIL", 0))
     m["BenchImplausible"] = str(a["by_verdict"].get("IMPLAUSIBLE", 0))
     m["BenchReplay"] = str(a["by_verdict"].get("REPLAY", 0))
+    # per operator key: a replayed frame is rejected by its MAC (only 8 freshness bits travel), not by the counter
+    rp = a.get("by_kind", {}).get("replay", {})
+    m["BenchReplayFrames"] = str(sum(rp.values()))
+    m["BenchReplayRejected"] = str(sum(v for k, v in rp.items() if k != "OK"))
     m["BenchEcallN"] = str(len(r["ecall"]))
-    m["BenchEcallMax"] = fmt(max((e["delivered_after_s"] for e in r["ecall"]), default=0.0), 1)
+    # delivery time on a working link; a message that waited out an outage is reported on its own
+    direct = [e for e in r["ecall"] if not e.get("queued")]
+    outage = [e for e in r["ecall"] if e.get("queued")]
+    m["BenchEcallMax"] = fmt(max((e["delivered_after_s"] for e in direct), default=0.0), 1)
+    m["BenchOutageN"] = str(len(outage))
+    m["BenchOutageDelay"] = fmt(max((e["delivered_after_s"] for e in outage), default=0.0), 1)
+    m["BenchOutageFailed"] = str(max((e["failed_attempts"] for e in outage), default=0))
     c = r["cycle_ms"]
     m["BenchCycles"] = f"{c['n']:,}".replace(",", "{,}")
     m["BenchCycleMedian"] = fmt(c["median"], 1)
