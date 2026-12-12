@@ -74,8 +74,8 @@ Where each Phase 2 requirement of the spec book is met:
 [`1_IEEE_Research_Paper`](1_IEEE_Research_Paper): the six-page Phase 2 paper
 (`IEEEtran`, conference), its PDF, and the macro files that carry every number
 it quotes. Those files are generated from the committed results by
-`export_paper_numbers.py`; no number is typed by hand. The review copy is
-anonymous.
+`export_paper_numbers.py`; no number is typed by hand. Authors: Baha Eddine
+Hammou, Mohamed Amine Elyanoubli and Molka Weslati (ENSIT, University of Tunis).
 
 It covers the problem and requirements, the architecture, the detection
 method with its equations, safety and fault handling, the threat model, the
