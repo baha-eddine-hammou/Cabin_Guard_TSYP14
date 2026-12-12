@@ -1,4 +1,4 @@
-# 5. Preliminary Validation / Benchmarking
+# 5. Validation / Benchmarking
 
 Each result names its evidence class. Public-dataset results come from models
 that never saw the record, subject or patient they are scored on. Synthetic
