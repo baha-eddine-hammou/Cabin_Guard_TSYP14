@@ -118,6 +118,11 @@ the CAN gateway, and a live jury dashboard that runs the same code with
 synthetic, webcam or ESP32 inputs. ▶ [Demo video](6_Proof_of_Concept_Prototype/media/cabinguard_demo.mp4)
 (64 s, scripted syncope run on synthetic signals).
 
+▶ [Try the dashboard in your browser](https://baha-eddine-hammou.github.io/Cabin_Guard_TSYP14/):
+the same Python engine and models run on the page (Pyodide), with every sensor
+simulated; nothing to install. Built from this repository by
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
 <p align="center">
 <img src="6_Proof_of_Concept_Prototype/figures/dashboard_full.png" alt="Prototype dashboard during the minimum risk manoeuvre of a scripted seizure on synthetic signals" width="100%">
 </p>

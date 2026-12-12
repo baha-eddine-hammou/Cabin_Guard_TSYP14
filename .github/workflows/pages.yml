@@ -1,0 +1,41 @@
+name: online demo
+
+# Publishes the jury dashboard on GitHub Pages, with the Python engine running in the
+# visitor's browser (Pyodide). One-time setup: Settings > Pages > Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "6_Proof_of_Concept_Prototype/prototype/cabinguard/**"
+      - "6_Proof_of_Concept_Prototype/prototype/models/*_branch.joblib"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build the site
+        run: python 6_Proof_of_Concept_Prototype/prototype/cabinguard/demo/build_web.py _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
