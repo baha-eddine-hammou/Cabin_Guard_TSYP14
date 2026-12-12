@@ -5,7 +5,9 @@
 "use strict";
 (function () {
   // Pyodide 0.27.7 ships scikit-learn 1.6.1, the version the saved models were trained with
-  const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+  // served from this site when the build copied it (build_web.py --pyodide), else from the CDN
+  const PYODIDE = window.CG_PYODIDE ? new URL(window.CG_PYODIDE, location.href).href
+    : "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
   const PACKAGES = ["numpy", "scipy", "scikit-learn", "cryptography", "joblib", "threadpoolctl"];
   const ROOT = "/home/pyodide/prototype";
   const ALLOWED = new Set(["reset", "event", "attack", "fault", "script"]);   // as the server, minus live mimic
@@ -110,7 +112,7 @@ def submit(name, arg):
       const sock = { readyState: 0, onopen: null, onmessage: null, onclose: null, send() {} };
       boot(sock).catch((e) => {
         console.error(e);
-        say("Could not start the engine in this browser: " + e.message + ". Try a recent Chrome, Edge or Firefox.");
+        say("Could not start the engine in this browser: " + e.message + ". Reload the page; if it persists, try a recent Chrome, Edge or Firefox.");
       });
       return sock;
     },

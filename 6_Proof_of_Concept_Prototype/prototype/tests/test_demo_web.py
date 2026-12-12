@@ -26,8 +26,29 @@ def test_site_has_page_engine_and_models(tmp_path):
     assert (out / ".nojekyll").exists()                  # or Pages drops every __init__.py
 
 
+def test_self_hosted_pyodide_has_the_closure(tmp_path):
+    src = tmp_path / "pyodide"
+    src.mkdir()
+    lock, deps = {}, {"scipy": ["numpy", "openblas"], "scikit-learn": ["scipy", "joblib", "threadpoolctl"],
+                      "cryptography": ["openssl", "cffi"], "cffi": ["pycparser"]}
+    for p in set(build_web.PACKAGES) | {"openblas", "openssl", "cffi", "pycparser", "unused"}:
+        f = f"{p}.whl"
+        (src / f).write_bytes(p.encode())
+        lock[p] = {"file_name": f, "depends": deps.get(p, []), "sha256": __import__("hashlib").sha256(p.encode()).hexdigest()}
+    (src / "pyodide-lock.json").write_text(json.dumps({"packages": lock}))
+    for f in build_web.PYODIDE_CORE[:-1]:
+        (src / f).write_bytes(b"core")
+    out = tmp_path / "site"
+    build_web.build(out, src)
+    served = {p.name for p in (out / "pyodide").iterdir()}
+    assert "pycparser.whl" in served and "openblas.whl" in served and "unused.whl" not in served
+    assert 'window.CG_PYODIDE = "pyodide/"' in (out / "index.html").read_text(encoding="utf-8")
+
+
 def test_online_commands_are_a_subset_of_the_server():
     js = (STATIC / "online.js").read_text(encoding="utf-8")
+    pkgs = re.search(r"const PACKAGES = \[(.*?)\]", js).group(1)
+    assert tuple(re.findall(r'"([\w-]+)"', pkgs)) == build_web.PACKAGES
     allowed = set(re.findall(r'"(\w+)"', re.search(r"const ALLOWED = new Set\(\[(.*?)\]\)", js).group(1)))
     assert allowed and allowed <= ALLOWED
     assert "staged" not in allowed                       # live mimic needs the bench's live channels
