@@ -31,8 +31,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Pyodide 0.27.7, served from this site rather than a CDN
+        run: |
+          curl -sSfL -o pyodide.tar.bz2 https://github.com/pyodide/pyodide/releases/download/0.27.7/pyodide-0.27.7.tar.bz2
+          echo "08dd7f4fc4710110ea0fe2a7daa95bdf76001e596545267bc16dd760436ea755  pyodide.tar.bz2" | sha256sum -c -
+          tar xjf pyodide.tar.bz2
       - name: Build the site
-        run: python 6_Proof_of_Concept_Prototype/prototype/cabinguard/demo/build_web.py _site
+        run: python 6_Proof_of_Concept_Prototype/prototype/cabinguard/demo/build_web.py _site --pyodide pyodide
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
