@@ -24,7 +24,8 @@ let sock = null;
 
 // ------------------------------------------------------------------ socket ---
 function connect() {
-  sock = new WebSocket(`ws://${location.host}/ws`);
+  // the GitHub Pages build (online.js) runs the same Python engine in the browser behind a socket-like object
+  sock = window.CGOnline ? window.CGOnline.open() : new WebSocket(`ws://${location.host}/ws`);
   sock.onopen = () => { $("conn").textContent = "live"; camShown = null; };   // re-request the video after a restart
   sock.onclose = () => { $("conn").textContent = "reconnecting"; setTimeout(connect, 800); };
   sock.onmessage = (m) => render(JSON.parse(m.data));
