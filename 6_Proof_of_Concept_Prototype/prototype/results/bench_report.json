@@ -1,0 +1,495 @@
+{
+  "evidence": "bench sessions recorded by run_jury_demo.py; LIVE rows are bench measurements, SYNTHETIC rows exercise the software with simulated signals, MIXED rows combine both and are not bench evidence",
+  "sessions": [
+    {
+      "file": "20261210-213248.jsonl",
+      "sha256": "fdac0fc75fa06e64",
+      "cycles": 3646,
+      "runs": 2,
+      "git": "69487ba",
+      "key": "public demo key"
+    },
+    {
+      "file": "20261210-213954.jsonl",
+      "sha256": "5769d88d9f4940fc",
+      "cycles": 8308,
+      "runs": 29,
+      "git": "c00f7af",
+      "key": "public demo key"
+    },
+    {
+      "file": "20261210-224913.jsonl",
+      "sha256": "6a19f46e3007b82d",
+      "cycles": 4192,
+      "runs": 2,
+      "git": "2f21938",
+      "key": "public demo key"
+    },
+    {
+      "file": "20261210-225641.jsonl",
+      "sha256": "a4c6a81ab8a9e9ed",
+      "cycles": 1633,
+      "runs": 4,
+      "git": "8e6b189",
+      "key": "public demo key"
+    },
+    {
+      "file": "20261211-233644.jsonl",
+      "sha256": "b98524b1a4c1f174",
+      "cycles": 255,
+      "runs": 1,
+      "git": "58a58fb",
+      "key": "public demo key"
+    },
+    {
+      "file": "20261211-233958.jsonl",
+      "sha256": "d5088662d0df6069",
+      "cycles": 5058,
+      "runs": 1,
+      "git": "58a58fb",
+      "key": "public demo key"
+    },
+    {
+      "file": "20261211-234919.jsonl",
+      "sha256": "b0fef54fb88667c0",
+      "cycles": 2688,
+      "runs": 3,
+      "git": "cda3cd6",
+      "key": "public demo key"
+    }
+  ],
+  "bus": [
+    "REAL CAN 500 kbit/s between two nodes"
+  ],
+  "comms": [
+    "REAL IP network to the emergency centre at http://192.168.1.4:8770 (no SMS modem on the bench)"
+  ],
+  "by_class": {
+    "LIVE": {
+      "normal_hours": 0.462,
+      "false_alerts": 7,
+      "false_stops": 7,
+      "false_alerts_per_h": 15.15,
+      "events": {
+        "seizure": {
+          "n": 5,
+          "detected": 4,
+          "correct_cause": 4,
+          "alerted_before_onset": 0,
+          "median_alert_s": 21.5,
+          "median_takeover_s": 26.5
+        },
+        "syncope": {
+          "n": 6,
+          "detected": 5,
+          "correct_cause": 5,
+          "alerted_before_onset": 0,
+          "median_alert_s": 4.9,
+          "median_takeover_s": 9.9
+        }
+      }
+    },
+    "MIXED": {
+      "normal_hours": 0.0,
+      "false_alerts": 0,
+      "false_stops": 0,
+      "false_alerts_per_h": null,
+      "events": {}
+    },
+    "SYNTHETIC": {
+      "normal_hours": 0.0,
+      "false_alerts": 0,
+      "false_stops": 0,
+      "false_alerts_per_h": null,
+      "events": {
+        "seizure": {
+          "n": 1,
+          "detected": 1,
+          "correct_cause": 1,
+          "alerted_before_onset": 0,
+          "median_alert_s": 11.0,
+          "median_takeover_s": 16.0
+        },
+        "syncope": {
+          "n": 1,
+          "detected": 0,
+          "correct_cause": 0,
+          "alerted_before_onset": 0,
+          "median_alert_s": null,
+          "median_takeover_s": null
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "kind": "seizure",
+      "class": "SYNTHETIC",
+      "live_mimic": false,
+      "alert_s": 11.0,
+      "takeover_s": 16.0,
+      "standstill_s": null,
+      "detected": true,
+      "confirmed_as": "Seizure",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "seizure",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": null,
+      "takeover_s": null,
+      "standstill_s": null,
+      "detected": false,
+      "confirmed_as": "None",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "seizure",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 17.7,
+      "takeover_s": 22.7,
+      "standstill_s": 30.7,
+      "detected": true,
+      "confirmed_as": "Seizure",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "syncope",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 4.9,
+      "takeover_s": 9.9,
+      "standstill_s": 18.3,
+      "detected": true,
+      "confirmed_as": "Syncope",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "syncope",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 4.9,
+      "takeover_s": 9.9,
+      "standstill_s": 18.3,
+      "detected": true,
+      "confirmed_as": "Syncope",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "syncope",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 4.9,
+      "takeover_s": 9.9,
+      "standstill_s": 18.3,
+      "detected": true,
+      "confirmed_as": "Syncope",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "seizure",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 26.1,
+      "takeover_s": 31.1,
+      "standstill_s": 39.1,
+      "detected": true,
+      "confirmed_as": "Seizure",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "seizure",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 14.1,
+      "takeover_s": 19.1,
+      "standstill_s": 27.1,
+      "detected": true,
+      "confirmed_as": "Seizure",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "syncope",
+      "class": "SYNTHETIC",
+      "live_mimic": false,
+      "alert_s": null,
+      "takeover_s": null,
+      "standstill_s": null,
+      "detected": false,
+      "confirmed_as": "None",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "syncope",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 5.2,
+      "takeover_s": null,
+      "standstill_s": null,
+      "detected": true,
+      "confirmed_as": "None",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "seizure",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 25.3,
+      "takeover_s": 30.3,
+      "standstill_s": 38.3,
+      "detected": true,
+      "confirmed_as": "Seizure",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "syncope",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": null,
+      "takeover_s": null,
+      "standstill_s": 7.3,
+      "detected": false,
+      "confirmed_as": "Syncope",
+      "alerted_before_onset": false
+    },
+    {
+      "kind": "syncope",
+      "class": "LIVE",
+      "live_mimic": true,
+      "alert_s": 5.3,
+      "takeover_s": 10.3,
+      "standstill_s": 18.7,
+      "detected": true,
+      "confirmed_as": "Syncope",
+      "alerted_before_onset": false
+    }
+  ],
+  "false_alert_detail": [
+    {
+      "t": 24.3,
+      "class": "LIVE",
+      "cause": "unresponsive driver (no steering input, a sensor lost)",
+      "sensors_lost": [
+        "imu"
+      ],
+      "injected": []
+    },
+    {
+      "t": 27.1,
+      "class": "LIVE",
+      "cause": "unresponsive driver (no steering input, a sensor lost)",
+      "sensors_lost": [
+        "imu"
+      ],
+      "injected": []
+    },
+    {
+      "t": 83.8,
+      "class": "LIVE",
+      "cause": "unresponsive driver (no steering input, a sensor lost)",
+      "sensors_lost": [
+        "imu"
+      ],
+      "injected": []
+    },
+    {
+      "t": 9.9,
+      "class": "LIVE",
+      "cause": "unresponsive driver (no steering input, a sensor lost)",
+      "sensors_lost": [
+        "camera",
+        "imu"
+      ],
+      "injected": []
+    },
+    {
+      "t": 65.7,
+      "class": "LIVE",
+      "cause": "unresponsive driver (no steering input, a sensor lost)",
+      "sensors_lost": [
+        "imu"
+      ],
+      "injected": []
+    },
+    {
+      "t": 115.4,
+      "class": "LIVE",
+      "cause": "unresponsive driver (no steering input, a sensor lost)",
+      "sensors_lost": [
+        "imu"
+      ],
+      "injected": []
+    },
+    {
+      "t": 9.9,
+      "class": "LIVE",
+      "cause": "unresponsive driver (no steering input, a sensor lost)",
+      "sensors_lost": [
+        "imu"
+      ],
+      "injected": []
+    }
+  ],
+  "attacks": {
+    "frames": 265,
+    "rejected": 265,
+    "by_verdict": {
+      "MAC_FAIL": 245,
+      "IMPLAUSIBLE": 20
+    },
+    "accepted": [],
+    "by_kind": {
+      "forge": {
+        "MAC_FAIL": 40
+      },
+      "implausible": {
+        "IMPLAUSIBLE": 20
+      },
+      "replay": {
+        "MAC_FAIL": 185
+      },
+      "tamper": {
+        "MAC_FAIL": 20
+      }
+    }
+  },
+  "unmatched_frames": {
+    "note": "received on the bus but not matched to a frame this dashboard sent (e.g. genuine frames delivered late in a burst); not attack frames",
+    "by_verdict": {
+      "OK": 32
+    }
+  },
+  "ecall": [
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    },
+    {
+      "delivered_after_s": 53.3,
+      "bearer": "IP network",
+      "attempts": 4,
+      "psap": "remote",
+      "failed_attempts": 7,
+      "queued": true
+    },
+    {
+      "delivered_after_s": 0.1,
+      "bearer": "IP network",
+      "attempts": 1,
+      "psap": "remote",
+      "failed_attempts": 0,
+      "queued": false
+    }
+  ],
+  "ecu_failed_runs": 1,
+  "cycle_ms": {
+    "n": 25625,
+    "median": 6.71,
+    "p99": 32.75,
+    "max": 160.98,
+    "deadline": 100,
+    "max_overruns": 3
+  }
+}

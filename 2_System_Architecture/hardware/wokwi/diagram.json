@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "author": "CabinGuard-ADI",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-mpu6050", "id": "imu", "top": -10, "left": 220, "attrs": { "accelZ": "1" } },
+    { "type": "wokwi-slide-potentiometer", "id": "seat", "top": 40, "left": -330, "attrs": { "travelLength": "30", "value": "870" } },
+    { "type": "wokwi-slide-potentiometer", "id": "rim", "top": 130, "left": -330, "attrs": { "travelLength": "30", "value": "300" } },
+    { "type": "wokwi-potentiometer", "id": "steer", "top": 230, "left": -230, "attrs": { "value": "512" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "imu:VCC", "esp:3V3", "red", [] ],
+    [ "imu:GND", "esp:GND.2", "black", [] ],
+    [ "imu:SDA", "esp:21", "green", [] ],
+    [ "imu:SCL", "esp:22", "blue", [] ],
+    [ "seat:VCC", "esp:3V3", "red", [] ],
+    [ "seat:GND", "esp:GND.1", "black", [] ],
+    [ "seat:SIG", "esp:34", "orange", [] ],
+    [ "rim:VCC", "esp:3V3", "red", [] ],
+    [ "rim:GND", "esp:GND.1", "black", [] ],
+    [ "rim:SIG", "esp:35", "violet", [] ],
+    [ "steer:VCC", "esp:3V3", "red", [] ],
+    [ "steer:GND", "esp:GND.1", "black", [] ],
+    [ "steer:SIG", "esp:32", "gold", [] ]
+  ],
+  "dependencies": {}
+}
