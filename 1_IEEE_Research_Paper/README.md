@@ -1,7 +1,7 @@
 # 1. IEEE-Style Research Paper
 
 The paper, updated for Phase 2: at most six pages including references, `IEEEtran` conference
-format, anonymous for review.
+format, by Baha Eddine Hammou, Mohamed Amine Elyanoubli and Molka Weslati (ENSIT, University of Tunis).
 
 | File | What it is |
 |---|---|
