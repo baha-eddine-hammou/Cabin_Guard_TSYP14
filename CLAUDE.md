@@ -13,7 +13,8 @@ checker cannot see".
 
 - Phase 1 paper: at most 5 pages including references. Phase 2: at most 6.
 - Phase 1 review was anonymous. The Phase 2 paper names its authors: Baha Eddine
-  Hammou, Mohamed Amine Elyanoubli and Molka Weslati, ENSIT, University of Tunis.
+  Hammou, Mohamed Amine Elyanoubli, Molka Weslati and Nourhene Nsir, ENSIT,
+  University of Tunis.
 - Section order follows the spec book's IEEE structure, merging only where the
   spec says "as applicable": Abstract, Introduction and Motivation, Related
   Work, Problem Definition, System Architecture, Detection Methodology, Safety
