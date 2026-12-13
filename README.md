@@ -75,7 +75,8 @@ Where each Phase 2 requirement of the spec book is met:
 (`IEEEtran`, conference), its PDF, and the macro files that carry every number
 it quotes. Those files are generated from the committed results by
 `export_paper_numbers.py`; no number is typed by hand. Authors: Baha Eddine
-Hammou, Mohamed Amine Elyanoubli and Molka Weslati (ENSIT, University of Tunis).
+Hammou, Mohamed Amine Elyanoubli, Molka Weslati and Nourhene Nsir (ENSIT,
+University of Tunis).
 
 It covers the problem and requirements, the architecture, the detection
 method with its equations, safety and fault handling, the threat model, the
