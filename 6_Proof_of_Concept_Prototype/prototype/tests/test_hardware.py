@@ -73,6 +73,23 @@ def test_slcan_transport_used_by_the_esp32_can_bridge():  # hardware/can_bridge
     bus.close()
 
 
+def test_slcan_survives_a_garbled_byte_from_the_bridge():
+    """A stray 0xff on the bridge's port drops one line, not every later frame."""
+    pytest.importorskip("can")
+    pytest.importorskip("serial")
+    from cabinguard.hardware import CanBus
+
+    bus = CanBus("slcan", "loop://", sleep_after_open=0)
+    assert bus.drain() == []
+    bus.bus.serialPortOrig.write(b"\xff\xfet12\r")   # a corrupted frame line
+    payload = bytes.fromhex("0102030405060708")
+    bus.send(0x121, payload)
+    assert bus.drain() == [(0x121, payload)] and bus.garbled == 1
+    bus.send(0x121, payload)
+    assert bus.drain() == [(0x121, payload)] and bus.garbled == 1
+    bus.close()
+
+
 def test_parser_separates_sensor_can_and_status_frames_of_a_cabin_node():
     import struct
     from cabinguard.hardware import STATUS_FRAME, crc16_ccitt, encode_can_frame

@@ -465,15 +465,32 @@ class CanBus:
             # port opens; drop its boot text and the command acknowledgements before the first frame.
             self.bus.flush()
         self.frames: list = []
+        self.garbled = 0                 # slcan lines dropped because they were not ASCII
 
     def send(self, arb_id: int, data: bytes) -> None:
         self.bus.send(self.can.Message(arbitration_id=arb_id, data=data, is_extended_id=False))
 
     def drain(self) -> list[tuple[int, bytes]]:
         out = []
-        while (msg := self.bus.recv(timeout=0.0)) is not None:
+        while True:
+            try:
+                msg = self.bus.recv(timeout=0.0)
+            except self.can.CanOperationError:
+                # python-can's slcan reader decodes a line before clearing its buffer, so one
+                # non-ASCII byte (USB noise, a bridge reset's boot output) would fail every later
+                # read. Drop the garbled line and keep the bus; the gateway's freshness check
+                # covers the frames it held.
+                buf = getattr(self.bus, "_buffer", None)
+                if buf is None:
+                    raise
+                buf.clear()
+                self.garbled += 1
+                if self.garbled == 1 or self.garbled % 100 == 0:
+                    print(f"slcan: dropped {self.garbled} garbled line(s) from the CAN bridge", flush=True)
+                continue
+            if msg is None:
+                return out
             out.append((msg.arbitration_id, bytes(msg.data)))
-        return out
 
     def controller_status(self) -> str | None:
         """The slcan bridge's own controller state (its E command), or None if it has none.
