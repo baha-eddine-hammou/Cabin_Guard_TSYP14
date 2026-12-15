@@ -42,6 +42,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;     // Ctrl+R reloads the page, it is not a replay
   if (e.key === "Escape") return send("reset");
   if (e.key.toLowerCase() === "l") return toggleTheme();
+  if (e.key.toLowerCase() === "a") return Sound.toggle();
   if (e.key.toLowerCase() === "m") return send("staged", staged ? "off" : "on");
   const k = KEYS[e.key.toLowerCase()];
   if (k) send(...k);
@@ -56,6 +57,71 @@ function setTheme(t) {
 function toggleTheme() { setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"); }
 $("theme").addEventListener("click", toggleTheme);
 setTheme(document.documentElement.dataset.theme);
+
+// ------------------------------------------------------------------- sound ---
+// Cabin warning sounds, synthesised with Web Audio (no files), driven by the phase the gateway is
+// executing, so they follow the car even when the ECU has failed: a fast triple beep while the
+// driver can cancel (phase 1), a warning gong and the hazard relay while the car slows (phases 2
+// and 3), one closing chime at standstill, then silence.
+const Sound = (() => {
+  let ctx = null, on = true, mode = 0, timers = [];
+  try { on = localStorage.getItem("cg-sound") !== "off"; } catch (e) { /* private window */ }
+  const label = () => { $("sound").textContent = on ? "Sound: on (A)" : "Sound: off (A)"; };
+  function unlock() {                      // browsers start audio only after a click or a key press
+    if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; } }
+    if (ctx.state === "suspended") ctx.resume();
+  }
+  function tone(f, t0, dur, type = "sine", vol = 0.22, f2 = null) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t0);
+    if (f2) o.frequency.linearRampToValueAtTime(f2, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  function click(t0, f) {                  // hazard relay: a short band-passed noise burst
+    const n = Math.floor(ctx.sampleRate * 0.012), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const s = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = b; bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = 4; g.gain.value = 0.9;
+    s.connect(bp).connect(g).connect(ctx.destination); s.start(t0);
+  }
+  const every = (ms, fn) => { fn(); timers.push(setInterval(fn, ms)); };
+  const now = () => ctx.currentTime + 0.02;
+  const PATTERNS = {
+    1: () => every(600, () => { const t = now(); [0, 0.13, 0.26].forEach((d) => tone(1760, t + d, 0.09, "square", 0.12)); }),
+    2: () => {
+      every(1200, () => { const t = now(); tone(880, t, 0.55, "sine", 0.3); tone(660, t + 0.3, 0.7, "sine", 0.28); });
+      let tick = true;
+      every(333, () => { click(now(), tick ? 2600 : 1800); tick = !tick; });        // the dashboard's blink rate
+    },
+    4: () => { const t = now(); [784, 659, 523].forEach((f, i) => tone(f, t + i * 0.22, 0.5, "sine", 0.25)); },
+  };
+  function set(m) {
+    if (m === mode) return;
+    mode = m; timers.forEach(clearInterval); timers = [];
+    if (on && ctx && ctx.state === "running" && PATTERNS[m]) PATTERNS[m]();
+  }
+  function restart() {                    // the current repeating pattern, after a toggle or once audio is unlocked
+    timers.forEach(clearInterval); timers = [];
+    if (on && ctx && ctx.state === "running" && (mode === 1 || mode === 2)) PATTERNS[mode]();
+  }
+  function update(r) {
+    const p = r.vehicle.phase, moving = r.vehicle.speed_kmh > 0.5;
+    set(p === 1 ? 1 : (p === 2 || p === 3) && moving ? 2 : p >= 2 ? 4 : 0);
+    if (!timers.length && (mode === 1 || mode === 2)) restart();
+  }
+  function toggle() {
+    unlock(); on = !on; label();
+    try { localStorage.setItem("cg-sound", on ? "on" : "off"); } catch (e) { /* private window */ }
+    restart();
+  }
+  ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, unlock));
+  $("sound").addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
+  label();
+  return { update, toggle };
+})();
 
 // ------------------------------------------------------------------ render ---
 function render(r) {
@@ -73,6 +139,7 @@ function render(r) {
   renderDecision(r);
   renderCan(r);
   renderEcall(r);
+  Sound.update(r);
   const tm = r.timing || {};
   $("timing").textContent = r.ecu.compute_ms == null
     ? "ECU silent (simulated deadline overrun)"

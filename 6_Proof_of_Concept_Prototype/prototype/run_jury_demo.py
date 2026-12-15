@@ -18,7 +18,7 @@
 
 Keys in the browser: P scripted 2-minute run, S seizure, Y syncope, F/R/T/I CAN
 attacks (forge, replay, tamper, compromised ECU), B/U/H/C faults (blind
-camera, IMU unplugged, ECU hang, cellular down), Esc reset, L light/dark.
+camera, IMU unplugged, ECU hang, cellular down), Esc reset, L light/dark, A warning sounds on/off.
 """
 from __future__ import annotations
 

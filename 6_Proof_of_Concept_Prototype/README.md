@@ -84,7 +84,8 @@ Keys in the browser: P plays the scripted run (forged frame at 6 s, seizure at
 M live-mimic mode (S/Y then mark the onset of an actor's mimic and the live
 channels stay live), F/R/T/I CAN attacks (forge, replay, tamper, compromised
 ECU), B/U/H/C faults (blinded camera, IMU unplugged, ECU hang, cellular down),
-Esc reset, L light or dark theme.
+Esc reset, L light or dark theme, A warning sounds on or off (an alert beep while the
+driver can cancel, then a gong and the hazard relay until the car stops).
 
 Emergency centre on a second device: run `python run_psap.py` there (it prints
 its address), start the dashboard with `--psap http://<that address>:8770`, and
