@@ -426,6 +426,30 @@ class DemoEngine:
         injected = sorted(faults) + ([f"attack:{s.attack}"] if s.attack else [])
         return {"channels": tags, "injected": injected, **self.provenance_static}
 
+    def _camera_why(self, now: float, snap: SensorSnapshot, ok: bool) -> str | None:
+        """Why a live camera is LOST, in the order the feature extractor checks it, with the frame rate."""
+        cam = self.camera
+        if cam is None or self.state.modes["face"] != "live":
+            return None
+        hist = self.__dict__.setdefault("_cam_frames", deque())
+        hist.append((now, getattr(cam, "frames", 0)))
+        while hist and now - hist[0][0] > 2.0:
+            hist.popleft()
+        fps = (hist[-1][1] - hist[0][1]) / (hist[-1][0] - hist[0][0]) if len(hist) > 1 and hist[-1][0] > hist[0][0] else 0.0
+        if ok:
+            return None
+        if snap.camera_t is None:
+            why = "no frames from the camera"
+        elif now - snap.camera_t > MAX_SENSOR_AGE_S:
+            why = f"last frame {1000 * (now - snap.camera_t):.0f} ms old (limit {1000 * MAX_SENSOR_AGE_S:.0f})"
+        elif not snap.face_detected:
+            why = "no face found in the frame"
+        elif snap.optical_snr_db < config.MIN_OPTICAL_SNR_DB:
+            why = "forehead too dark or over-exposed"
+        else:
+            why = "camera check failed"
+        return f"{why}, {fps:.0f} fps"
+
     def _record(self, now, snap, truth, d, g, rows) -> dict:
         ecu, veh, s = self.ecu, self.vehicle, self.state
         f = None if ecu.failed else getattr(ecu, "features", None)        # a failed ECU publishes nothing
@@ -447,7 +471,8 @@ class DemoEngine:
                 "psi": None if not f or f.fusion.psi is None else round(f.fusion.psi, 2),
                 "grip": snap.grip, "torque_nm": round(snap.steering_torque_nm, 2), "brake": snap.brake_pedal,
             },
-            "health": {"camera": bool(f and f.camera_ok), "imu": bool(f and f.imu_ok), "seat": bool(f and f.seat_ok)},
+            "health": {"camera": bool(f and f.camera_ok), "imu": bool(f and f.imu_ok), "seat": bool(f and f.seat_ok),
+                       "camera_why": self._camera_why(now, snap, bool(f and f.camera_ok))},
             "decision": None,
             "ecu": {"alive": not ecu.failed,
                     "compute_ms": None if ecu.failed else round(getattr(ecu, "last_compute_ms", 0.0), 2),

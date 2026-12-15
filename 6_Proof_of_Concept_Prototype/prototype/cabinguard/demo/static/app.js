@@ -148,8 +148,8 @@ function render(r) {
     b.classList.toggle("on", r.provenance.injected.includes(b.dataset.arg)));
 }
 
-function chip(label, cls, detail, lost = false) {
-  const tail = (detail ? ": " + detail : "") + (lost ? " \u00B7 LOST" : "");
+function chip(label, cls, detail, lost = false, why = null) {
+  const tail = (detail ? ": " + detail : "") + (lost ? " \u00B7 LOST" + (why ? ` (${why})` : "") : "");
   return `<span class="chip ${cls.toLowerCase()}${lost ? " lost" : ""}" title="${detail}"><b>${label}</b>${cls}${tail}</span>`;
 }
 const CHANNEL_FAULTS = ["blind", "imu_drop", "seat_freeze"];     // shown on the channel chips they overwrite
@@ -158,7 +158,8 @@ const HEALTH_OF = { pulse: "camera", face: "camera", imu: "imu", seat: "seat", w
 function renderChips(p, busStatus, health) {
   const names = { pulse: "Pulse", face: "Face", imu: "Headrest IMU", seat: "Seat", wheel: "Wheel" };
   let h = Object.entries(p.channels).map(([ch, v]) => chip(names[ch], v.class, v.class === "SYNTHETIC" ? "" : v.detail,
-    v.class === "LIVE" && health && health[HEALTH_OF[ch]] === false)).join("");
+    v.class === "LIVE" && health && health[HEALTH_OF[ch]] === false,
+    HEALTH_OF[ch] === "camera" && health ? health.camera_why : null)).join("");
   h += p.injected.filter((x) => !CHANNEL_FAULTS.includes(x)).map((x) => chip("Injected", "INJECTED", x)).join("");
   h += `<span class="chip key"><b>Key</b>${p.key}</span>`;          // a key is not an evidence class
   $("chips").innerHTML = h;
