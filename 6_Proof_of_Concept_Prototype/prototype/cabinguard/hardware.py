@@ -466,21 +466,44 @@ class CanBus:
             self.bus.flush()
         self.frames: list = []
         self.garbled = 0                 # slcan lines dropped because they were not ASCII
+        # python-can 4.7 reads whole lines out of the slcan buffer, so waiting bytes can be pulled
+        # in and checked first; 4.6 reads the port byte by byte and needs that buffer left alone
+        self._prefill = interface == "slcan" and tuple(int(x) for x in can.__version__.split(".")[:2]) >= (4, 7)
 
     def send(self, arb_id: int, data: bytes) -> None:
         self.bus.send(self.can.Message(arbitration_id=arb_id, data=data, is_extended_id=False))
 
+    def _drop_garbled_lines(self, buf) -> None:
+        # A non-ASCII line (USB noise, a bridge reset's boot output) is dropped and counted here,
+        # before python-can 4.7 ignores it silently; the gateway's freshness check covers what it held.
+        port = self.bus.serialPortOrig
+        waiting = port.in_waiting
+        if waiting:
+            buf.extend(port.read(waiting))
+        while True:
+            ends = [i for i in (buf.find(b"\r"), buf.find(b"\a")) if i >= 0]
+            if not ends:
+                return
+            end = min(ends) + 1
+            if max(buf[:end]) < 0x80:
+                return
+            del buf[:end]
+            self.garbled += 1
+            if self.garbled == 1 or self.garbled % 100 == 0:
+                print(f"slcan: dropped {self.garbled} garbled line(s) from the CAN bridge", flush=True)
+
     def drain(self) -> list[tuple[int, bytes]]:
         out = []
+        buf = getattr(self.bus, "_buffer", None)
+        port = getattr(self.bus, "serialPortOrig", None)
         while True:
+            if self._prefill:
+                self._drop_garbled_lines(buf)
             try:
                 msg = self.bus.recv(timeout=0.0)
             except self.can.CanOperationError:
-                # python-can's slcan reader decodes a line before clearing its buffer, so one
-                # non-ASCII byte (USB noise, a bridge reset's boot output) would fail every later
-                # read. Drop the garbled line and keep the bus; the gateway's freshness check
-                # covers the frames it held.
-                buf = getattr(self.bus, "_buffer", None)
+                # python-can 4.6 decodes a line before clearing its buffer, so one non-ASCII byte
+                # would fail every later read: drop the garbled line and keep the bus
                 if buf is None:
                     raise
                 buf.clear()
@@ -489,6 +512,11 @@ class CanBus:
                     print(f"slcan: dropped {self.garbled} garbled line(s) from the CAN bridge", flush=True)
                 continue
             if msg is None:
+                # python-can also answers None for a line that is not a frame (the bridge's "z\r"
+                # transmit acknowledgement, a dropped line): keep reading while more input waits,
+                # whole lines in the buffer (4.7) or bytes still in the port (4.6)
+                if buf is not None and (b"\r" in buf or b"\a" in buf or port.in_waiting):
+                    continue
                 return out
             out.append((msg.arbitration_id, bytes(msg.data)))
 

@@ -90,6 +90,21 @@ def test_slcan_survives_a_garbled_byte_from_the_bridge():
     bus.close()
 
 
+def test_slcan_reads_past_the_bridges_transmit_acknowledgement():
+    """The bridge answers each sent frame with "z\\r"; a frame behind it arrives in the same cycle."""
+    pytest.importorskip("can")
+    pytest.importorskip("serial")
+    from cabinguard.hardware import CanBus
+
+    bus = CanBus("slcan", "loop://", sleep_after_open=0)
+    bus.drain()
+    bus.bus.serialPortOrig.write(b"z\r")
+    payload = bytes.fromhex("0102030405060708")
+    bus.send(0x120, payload)
+    assert bus.drain() == [(0x120, payload)] and bus.garbled == 0
+    bus.close()
+
+
 def test_parser_separates_sensor_can_and_status_frames_of_a_cabin_node():
     import struct
     from cabinguard.hardware import STATUS_FRAME, crc16_ccitt, encode_can_frame
