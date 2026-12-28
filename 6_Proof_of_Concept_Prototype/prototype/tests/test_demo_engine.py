@@ -351,3 +351,23 @@ def test_unresponsive_ecall_is_followed_by_the_confirmed_cause():
     rec, t = run(e, t, 15.0)
     assert rec["mrm"]["etiology"] == "Seizure"
     assert [m.etiology for m in e.vehicle.received_mec] == ["Unspecified", "Seizure"]
+
+
+class LateCamera:
+    """A webcam whose frames arrive too late (a slow or overloaded PC): face found, but stale."""
+
+    frames = 0
+
+    def fill(self, snap):
+        self.frames += 1
+        snap.camera_t, snap.face_detected, snap.optical_snr_db = snap.t - 0.6, True, 10.0
+        snap.ear, snap.pitch_deg, snap.new_beats = 0.3, 0.0, []
+
+
+def test_lost_camera_chip_says_why():
+    rec, _ = run(DemoEngine(camera=NoFaceCamera()), 100.0, 1.0)
+    assert not rec["health"]["camera"] and rec["health"]["camera_why"].startswith("no face found")
+    rec, _ = run(DemoEngine(camera=LateCamera()), 100.0, 1.0)
+    assert not rec["health"]["camera"] and rec["health"]["camera_why"].startswith("last frame 600 ms old")
+    rec, _ = run(DemoEngine(), 100.0, 1.0)               # no live camera: nothing to explain
+    assert rec["health"]["camera_why"] is None
