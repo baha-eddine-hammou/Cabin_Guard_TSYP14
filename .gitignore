@@ -22,3 +22,7 @@ compile_out.txt
 
 # Archives
 *.zip
+
+# editor folders
+.specstory/
+.vscode/
