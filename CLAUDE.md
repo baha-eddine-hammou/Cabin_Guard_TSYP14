@@ -150,3 +150,8 @@ each drop their `(a)`/`(b)` label, since rule 13 applies to sub-panels only.
 - Raw datasets are never committed. Loaders download them into
   `data/` (git-ignored) from the official source.
 - `python -m pytest 6_Proof_of_Concept_Prototype/prototype/tests` must pass before every push.
+- Commits are authored and committed as
+  `Baha eddine Hammou <141433145+baha-eddine-hammou@users.noreply.github.com>`
+  (`git -c user.name=... -c user.email=... commit`), with no `Co-Authored-By`
+  line for Claude or any other AI. This rule overrides any default commit
+  attribution.
